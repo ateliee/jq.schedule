@@ -1,5 +1,5 @@
-import type { RowData, ScheduleBgData, ScheduleData, ScheduleInput, TimelineKey, TimelineRowData, TimeScheduleInstance, TimeScheduleOptions } from './types';
-export type { RowData, ScheduleBgData, ScheduleData, ScheduleInput, TimelineKey, TimelineRowData, TimeScheduleInstance, TimeScheduleOptions } from './types';
+import type { DragAxis, RowData, ScheduleBgData, ScheduleData, ScheduleInput, TimelineKey, TimelineRowData, TimeScheduleInstance, TimeScheduleOptions } from './types';
+export type { DragAxis, OverlapMode, RowData, ScheduleBgData, ScheduleData, ScheduleInput, ScheduleOrientation, TimelineKey, TimelineRowData, TimeScheduleInstance, TimeScheduleOptions } from './types';
 /**
  * Vanilla TypeScript TimeSchedule component (no jQuery required).
  */
@@ -19,6 +19,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
     private _mainBox;
     private _mainScroll;
     private _main;
+    private _tooltipEl;
     private _onScroll;
     private _onResize;
     /**
@@ -31,11 +32,11 @@ export default class TimeSchedule implements TimeScheduleInstance {
     static formatTime(val: number): string;
     constructor(element: HTMLElement | string, options?: TimeScheduleOptions);
     /**
-     * Convert time string (HH:mm) to seconds.
+     * Convert time string (HH:mm or custom format) to numeric value (seconds by default).
      */
     calcStringTime(str: string): number;
     /**
-     * Format seconds into time string (HH:mm).
+     * Format numeric value into time/date string.
      */
     formatTime(val: number): string;
     /**
@@ -55,9 +56,17 @@ export default class TimeSchedule implements TimeScheduleInstance {
      */
     addSchedule(timeline: TimelineKey, data: ScheduleInput): this;
     /**
+     * Remove a schedule bar by element, ScheduleData reference, or index.
+     */
+    removeSchedule(target: HTMLElement | ScheduleData | number): boolean;
+    /**
      * Add a timeline row.
      */
     addRow(timeline: TimelineKey, data: RowData): this;
+    /**
+     * Remove a timeline row and all schedules belonging to it.
+     */
+    removeRow(timeline: TimelineKey): boolean;
     /**
      * Clear all rows and schedule bars.
      */
@@ -75,13 +84,33 @@ export default class TimeSchedule implements TimeScheduleInstance {
      */
     setResizable(enable: boolean): this;
     /**
+     * Set allowed drag movement axis ('both', 'x', or 'y').
+     */
+    setDragAxis(axis: DragAxis): this;
+    /**
+     * Recalculate schedule layout dimensions (useful when revealed inside modals/tabs).
+     */
+    resize(): this;
+    /**
      * Destroy the instance, removing listeners and generated DOM nodes.
      */
     destroy(): void;
     /**
+     * Check whether schedule is configured in vertical orientation.
+     */
+    private _isVertical;
+    /**
      * Initialize DOM structure, listeners, and initial rows.
      */
     private _init;
+    /**
+     * Check whether a time range overlaps with existing schedules on the same timeline.
+     */
+    private _hasTimeOverlap;
+    /**
+     * Normalize schedule start/end times for overnight grids.
+     */
+    private _normalizeScheduleTimes;
     /**
      * Get total timeline grid width in pixels.
      */
@@ -111,9 +140,19 @@ export default class TimeSchedule implements TimeScheduleInstance {
      */
     private _attachResizeInteraction;
     /**
-     * Find which timeline row index contains the given viewport Y coordinate.
+     * Show floating tooltip near a schedule bar.
      */
+    private _showTooltip;
+    /**
+     * Hide floating tooltip.
+     */
+    private _hideTooltip;
+    /**
+     * Find which timeline row/column index contains the given viewport coordinate.
+     */
+    private _findTimelineIndexByAxis;
     private _findTimelineIndexByY;
+    private _findTimelineIndexByX;
     /**
      * Add a timeline row with header cells and initial schedules.
      */
@@ -127,11 +166,11 @@ export default class TimeSchedule implements TimeScheduleInstance {
      */
     private _resetBarPosition;
     /**
-     * Resize both data and main timeline rows to fit stacked schedule bars.
+     * Resize both data and main timeline rows (or columns in vertical mode) to fit stacked schedule bars.
      */
     private _resizeRow;
     /**
-     * Recalculate horizontal dimensions on container or window resize.
+     * Recalculate horizontal/vertical dimensions on container or window resize.
      */
     private _resizeWindow;
     /**
