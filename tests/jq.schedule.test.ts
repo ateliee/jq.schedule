@@ -498,4 +498,231 @@ describe('TimeSchedule', () => {
         sc.destroy();
         expect(container.classList.contains('is-vertical')).toBe(false);
     });
+
+    it('accounts for container scroll changes during resize', () => {
+        const sc = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '18:00',
+            widthTime: 600,
+            widthTimeX: 25,
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [{ start: '09:00', end: '10:00', text: 'Task' }]
+                }
+            }
+        });
+
+        const mainBox = container.querySelector('.sc-main-box') as HTMLElement;
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        const handle = bar.querySelector('.sc-bar-resize-e') as HTMLElement;
+        Object.defineProperty(bar, 'offsetLeft', { configurable: true, value: 150 });
+        Object.defineProperty(bar, 'offsetWidth', { configurable: true, value: 150 });
+
+        mainBox.scrollLeft = 10;
+        dispatchPointer(handle, 'pointerdown', { clientX: 300, clientY: 10, pointerId: 1 });
+        mainBox.scrollLeft = 60;
+        dispatchPointer(window, 'pointermove', { clientX: 300, clientY: 10, pointerId: 1 });
+
+        expect(bar.style.width).toBe('200px');
+
+        dispatchPointer(window, 'pointerup', { clientX: 300, clientY: 10, pointerId: 1 });
+        sc.destroy();
+    });
+
+    it('removes schedule by numeric index and cleans up row schedules on removeRow', () => {
+        const sc = new TimeSchedule(container, {
+            rows: {
+                roomA: {
+                    title: 'Room A',
+                    schedule: [
+                        { start: '09:00', end: '10:00', text: 'A1' },
+                        { start: '11:00', end: '12:00', text: 'A2' }
+                    ]
+                },
+                roomB: {
+                    title: 'Room B',
+                    schedule: [{ start: '13:00', end: '14:00', text: 'B1' }]
+                }
+            }
+        });
+
+        expect(sc.removeSchedule(0)).toBe(true);
+        expect(sc.scheduleData().map((s) => s.text)).toEqual(['A2', 'B1']);
+
+        expect(sc.removeRow('roomA')).toBe(true);
+        expect(sc.scheduleData().map((s) => s.text)).toEqual(['B1']);
+        sc.destroy();
+    });
+
+    it('restricts drag movement when dragAxis is x', () => {
+        const sc = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '18:00',
+            widthTime: 600,
+            widthTimeX: 25,
+            dragAxis: 'x',
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [{ start: '09:00', end: '10:00', text: 'Task' }]
+                },
+                '1': {
+                    title: 'Row 1',
+                    schedule: []
+                }
+            }
+        });
+
+        const mainEl = container.querySelector('.sc-main') as HTMLElement;
+        const timelineEls = container.querySelectorAll('.sc-main .timeline');
+        mainEl.getBoundingClientRect = () => ({ top: 0, bottom: 100, left: 0, right: 500, width: 500, height: 100, x: 0, y: 0, toJSON: () => ({}) });
+        (timelineEls[0] as HTMLElement).getBoundingClientRect = () => ({ top: 0, bottom: 50, left: 0, right: 500, width: 500, height: 50, x: 0, y: 0, toJSON: () => ({}) });
+        (timelineEls[1] as HTMLElement).getBoundingClientRect = () => ({ top: 50, bottom: 100, left: 0, right: 500, width: 500, height: 50, x: 0, y: 50, toJSON: () => ({}) });
+
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        Object.defineProperty(bar, 'offsetLeft', { configurable: true, value: 150 });
+        Object.defineProperty(bar, 'offsetWidth', { configurable: true, value: 150 });
+        Object.defineProperty(bar, 'offsetTop', { configurable: true, value: 0 });
+        Object.defineProperty(bar, 'offsetHeight', { configurable: true, value: 50 });
+
+        dispatchPointer(bar, 'pointerdown', { clientX: 100, clientY: 10, pointerId: 1 });
+        dispatchPointer(window, 'pointermove', { clientX: 150, clientY: 70, pointerId: 1 });
+
+        expect(bar.style.left).toBe('200px');
+        expect(bar.style.top).toBe('0px');
+
+        Object.defineProperty(bar, 'offsetLeft', { configurable: true, value: 200 });
+        dispatchPointer(window, 'pointerup', { clientX: 150, clientY: 70, pointerId: 1 });
+        expect(sc.scheduleData()[0].timeline).toBe('0');
+        expect(sc.scheduleData()[0].start).toBe('09:20');
+        sc.destroy();
+    });
+
+    it('rolls back overlapping drag and resize in overlapMode disallow without firing onChange', () => {
+        const onChange = vi.fn();
+        const sc = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '18:00',
+            widthTime: 600,
+            widthTimeX: 25,
+            overlapMode: 'disallow',
+            onChange,
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [
+                        { start: '09:00', end: '10:00', text: 'A' },
+                        { start: '11:00', end: '12:00', text: 'B' }
+                    ]
+                }
+            }
+        });
+
+        const bars = container.querySelectorAll<HTMLElement>('.sc-bar');
+        const barA = bars[0];
+        Object.defineProperty(barA, 'offsetLeft', { configurable: true, value: 150 });
+        Object.defineProperty(barA, 'offsetWidth', { configurable: true, value: 150 });
+        Object.defineProperty(barA, 'offsetTop', { configurable: true, value: 0 });
+        Object.defineProperty(barA, 'offsetHeight', { configurable: true, value: 50 });
+
+        // Resize barA into barB (11:00-12:00 starts at left=450px)
+        const handle = barA.querySelector('.sc-bar-resize-e') as HTMLElement;
+        dispatchPointer(handle, 'pointerdown', { clientX: 300, clientY: 10, pointerId: 1 });
+        Object.defineProperty(barA, 'offsetWidth', { configurable: true, value: 350 });
+        dispatchPointer(window, 'pointerup', { clientX: 500, clientY: 10, pointerId: 1 });
+
+        expect(barA.style.width).toBe('150px');
+        expect(sc.scheduleData()[0].end).toBe('10:00');
+        expect(onChange).not.toHaveBeenCalled();
+        sc.destroy();
+    });
+
+    it('renders default tooltip text and hides tooltip on removeSchedule and resetData', () => {
+        const sc = new TimeSchedule(container, {
+            tooltip: true,
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [
+                        { start: '09:00', end: '10:00', text: 'Standup' },
+                        { start: '11:00', end: '12:00', text: 'Review' }
+                    ]
+                }
+            }
+        });
+
+        const bars = container.querySelectorAll<HTMLElement>('.sc-bar');
+        bars[0].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+        const tooltip = container.querySelector('.sc-tooltip') as HTMLElement;
+        expect(tooltip.textContent).toBe('09:00-10:00 Standup');
+        expect(tooltip.style.display).toBe('block');
+
+        sc.removeSchedule(bars[0]);
+        expect(tooltip.style.display).toBe('none');
+
+        bars[1].dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+        expect(tooltip.style.display).toBe('block');
+        sc.resetData();
+        expect(tooltip.style.display).toBe('none');
+
+        sc.destroy();
+    });
+
+    it('stacks overlapping bars horizontally and expands column width in vertical orientation', () => {
+        const sc = new TimeSchedule(container, {
+            orientation: 'vertical',
+            startTime: '08:00',
+            endTime: '12:00',
+            widthTime: 3600,
+            widthTimeX: 30,
+            timeLineY: 100,
+            timeLineBorder: 2,
+            rows: {
+                roomA: {
+                    title: 'Room A',
+                    schedule: [
+                        { start: '09:00', end: '11:00', text: 'First' },
+                        { start: '09:00', end: '11:00', text: 'Second' }
+                    ]
+                }
+            }
+        });
+
+        const bars = container.querySelectorAll<HTMLElement>('.sc-bar');
+        expect(bars).toHaveLength(2);
+        // jsdom returns 0 for offsetTop/offsetHeight so both stack at index 0 and 1 horizontally
+        Object.defineProperty(bars[0], 'offsetTop', { configurable: true, value: 30 });
+        Object.defineProperty(bars[0], 'offsetHeight', { configurable: true, value: 60 });
+        Object.defineProperty(bars[1], 'offsetTop', { configurable: true, value: 30 });
+        Object.defineProperty(bars[1], 'offsetHeight', { configurable: true, value: 60 });
+
+        sc.addSchedule('roomA', { start: '09:00', end: '10:00', text: 'Third' });
+        const allBars = container.querySelectorAll<HTMLElement>('.sc-bar');
+        expect(allBars[0].style.left).toBe('0px');
+        expect(allBars[1].style.left).toBe('100px');
+        const colHeader = container.querySelector('.sc-header-scroll .timeline') as HTMLElement;
+        expect(parseInt(colHeader.style.width, 10)).toBeGreaterThanOrEqual(202);
+
+        sc.destroy();
+    });
+
+    it('ensures minimum single-cell width for sub-step schedule durations', () => {
+        const sc = new TimeSchedule(container, {
+            startTime: '09:00',
+            endTime: '10:00',
+            widthTime: 600,
+            widthTimeX: 25,
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [{ start: '09:05', end: '09:08', text: 'Short' }]
+                }
+            }
+        });
+
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        expect(bar.style.width).toBe('25px');
+        sc.destroy();
+    });
 });
