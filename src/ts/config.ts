@@ -53,6 +53,7 @@ export const DEFAULT_OPTIONS: ResolvedOptions = {
     bundleMoveWidth: 1, // width to move all schedules to the right of the clicked time cell
     draggable: true,
     dragAxis: 'both',
+    overlapMode: 'stack',
     resizable: true,
     resizableLeft: false,
     applyDataAttributes: false,

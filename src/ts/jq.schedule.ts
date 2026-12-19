@@ -37,6 +37,7 @@ import type {
 
 export type {
     DragAxis,
+    OverlapMode,
     RowData,
     ScheduleBgData,
     ScheduleData,
@@ -213,6 +214,9 @@ export default class TimeSchedule implements TimeScheduleInstance {
         }
         const timelineIndex = this._resolveTimelineIndex(timeline);
         if (timelineIndex >= 0) {
+            if (this.setting.overlapMode === 'disallow' && this._hasTimeOverlap(timeline, d.startTime, d.endTime)) {
+                return this;
+            }
             this._addScheduleData(timelineIndex, d);
             this._resetBarPosition(timelineIndex);
         }
@@ -517,6 +521,23 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
+     * Check whether a time range overlaps with existing schedules on the same timeline.
+     */
+    private _hasTimeOverlap(timeline: TimelineKey, startTime: number, endTime: number, excludeItem?: ScheduleData): boolean {
+        const target = String(timeline);
+        for (let i = 0; i < this.saveData.schedule.length; i++) {
+            const item = this.saveData.schedule[i];
+            if (item === excludeItem || String(item.timeline) !== target) {
+                continue;
+            }
+            if (startTime < item.endTime && endTime > item.startTime) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Normalize schedule start/end times for overnight grids.
      */
     private _normalizeScheduleTimes(startTime: number, endTime: number): { startTime: number; endTime: number } {
@@ -798,14 +819,33 @@ export default class TimeSchedule implements TimeScheduleInstance {
             }
 
             if (scheduleItem) {
-                if (targetIndex >= 0 && isDefined(this._timelineOrder[targetIndex])) {
-                    scheduleItem.timeline = this._timelineOrder[targetIndex];
-                }
+                const targetTimeline = (targetIndex >= 0 && isDefined(this._timelineOrder[targetIndex]))
+                    ? this._timelineOrder[targetIndex]
+                    : scheduleItem.timeline;
 
                 const x = bar.offsetLeft;
                 const duration = scheduleItem.endTime - scheduleItem.startTime;
                 const start = this.saveData.tableStartTime + (Math.round(x / this.setting.widthTimeX) * this.setting.widthTime);
                 const end = start + duration;
+
+                if (
+                    this.setting.overlapMode === 'disallow' &&
+                    isDefined(targetTimeline) &&
+                    this._hasTimeOverlap(targetTimeline, start, end, scheduleItem)
+                ) {
+                    if (state.startTimelineEl && targetTimelineEl !== state.startTimelineEl) {
+                        state.startTimelineEl.appendChild(bar);
+                    }
+                    bar.style.left = toPx(state.initialLeft);
+                    bar.style.top = toPx(state.initialTop);
+                    this._resetBarPosition(oldTimelineIndex);
+                    this._rewriteBarText(bar, scheduleItem);
+                    return;
+                }
+
+                if (isDefined(targetTimeline)) {
+                    scheduleItem.timeline = targetTimeline;
+                }
 
                 scheduleItem.start = this.formatTime(start);
                 scheduleItem.end = this.formatTime(end);
@@ -978,6 +1018,17 @@ export default class TimeSchedule implements TimeScheduleInstance {
             const start = this.saveData.tableStartTime + (Math.round(x / this.setting.widthTimeX) * this.setting.widthTime);
             const end = this.saveData.tableStartTime + (Math.round((x + w) / this.setting.widthTimeX) * this.setting.widthTime);
 
+            if (
+                this.setting.overlapMode === 'disallow' &&
+                isDefined(scheduleItem.timeline) &&
+                this._hasTimeOverlap(scheduleItem.timeline, start, end, scheduleItem)
+            ) {
+                bar.style.left = toPx(state.initialLeft);
+                bar.style.width = toPx(state.initialWidth);
+                this._rewriteBarText(bar, scheduleItem);
+                return;
+            }
+
             scheduleItem.start = this.formatTime(start);
             scheduleItem.end = this.formatTime(end);
             scheduleItem.startTime = start;
@@ -1137,6 +1188,9 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 if (bdata.dataset) {
                     data.dataset = bdata.dataset;
                 }
+                if (setting.overlapMode === 'disallow' && this._hasTimeOverlap(timeline, data.startTime, data.endTime)) {
+                    continue;
+                }
                 this._addScheduleData(id, data);
             }
         }
@@ -1181,6 +1235,14 @@ export default class TimeSchedule implements TimeScheduleInstance {
         }
 
         const barList = targetRow.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.bar));
+        if (setting.overlapMode === 'overlap') {
+            for (let i = 0; i < barList.length; i++) {
+                barList[i].style.top = toPx(setting.timeLinePaddingTop);
+            }
+            this._resizeRow(n, 1);
+            return;
+        }
+
         const codes: Array<{ code: number; x: number }> = [];
         const check: number[][] = [];
 

@@ -340,4 +340,48 @@ describe('TimeSchedule', () => {
         expect(sc.scheduleData()[0].start).toBe('09:00');
         sc.destroy();
     });
+
+    it('supports overlapMode overlap and disallow', () => {
+        const scOverlap = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '18:00',
+            overlapMode: 'overlap',
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [
+                        { start: '09:00', end: '12:00', text: 'A' },
+                        { start: '10:00', end: '13:00', text: 'B' }
+                    ]
+                }
+            }
+        });
+
+        const bars = container.querySelectorAll<HTMLElement>('.sc-bar');
+        expect(bars).toHaveLength(2);
+        expect(bars[0].style.top).toBe('0px');
+        expect(bars[1].style.top).toBe('0px');
+        scOverlap.destroy();
+
+        const scDisallow = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '18:00',
+            overlapMode: 'disallow',
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [
+                        { start: '09:00', end: '12:00', text: 'A' },
+                        { start: '10:00', end: '13:00', text: 'B (overlapping)' },
+                        { start: '12:00', end: '14:00', text: 'C (adjacent)' }
+                    ]
+                }
+            }
+        });
+
+        expect(scDisallow.scheduleData().map((s) => s.text)).toEqual(['A', 'C (adjacent)']);
+        scDisallow.addSchedule('0', { start: '11:00', end: '13:00', text: 'Blocked' });
+        expect(scDisallow.scheduleData()).toHaveLength(2);
+        scDisallow.destroy();
+    });
 });

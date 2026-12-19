@@ -1,5 +1,6 @@
 export type TimelineKey = number | string;
 export type DragAxis = 'both' | 'x' | 'y';
+export type OverlapMode = 'stack' | 'overlap' | 'disallow';
 
 export interface TimeScheduleInstance {
     readonly element: HTMLElement;
@@ -83,6 +84,7 @@ export interface TimeScheduleOptions {
     bundleMoveWidth?: number;
     draggable?: boolean;
     dragAxis?: DragAxis;
+    overlapMode?: OverlapMode;
     resizable?: boolean;
     resizableLeft?: boolean;
     applyDataAttributes?: boolean;
@@ -112,6 +114,7 @@ export interface ResolvedOptions {
     bundleMoveWidth: number;
     draggable: boolean;
     dragAxis: DragAxis;
+    overlapMode: OverlapMode;
     resizable: boolean;
     resizableLeft: boolean;
     applyDataAttributes: boolean;
