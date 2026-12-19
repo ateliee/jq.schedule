@@ -130,17 +130,26 @@ v5.0.0 removes `jquery` and `jquery-ui` completely and introduces the `TimeSched
 |Key|Value|Description|
 |---|------|----------|
 |className|jq-schedule|add element class (default `jq-schedule`)|
+|orientation|`horizontal`|layout orientation (`'horizontal'` or `'vertical'`)|
 |startTime|07:00|schedule start time (HH:ii)|
 |endTime|21:00|schedule end time (HH:ii)|
 |widthTime|600|cell timestamp in seconds (example: 10 minutes)|
-|timeLineY|60|height (px)|
+|headerUnit|3600|header grouping interval in seconds (default `3600`; e.g. `86400` for dates)|
+|widthTimeX|25|cell width (px) in horizontal mode or cell height (px) in vertical mode|
+|timeLineY|60|row height (px) in horizontal mode or column width (px) in vertical mode|
 |verticalScrollbar|20|scrollbar (px)|
 |timeLineBorder|2|border (top and bottom)|
 |bundleMoveWidth|6|width to move all schedules to the right of the clicked time line cell|
 |rows|{object}|schedule data|
 |draggable|{boolean}|enable draggable (default `true`)|
+|dragAxis|`both`|restrict drag movement (`'both'`, `'x'`, or `'y'`)|
+|overlapMode|`stack`|overlapping schedule behavior (`'stack'`, `'overlap'`, or `'disallow'`)|
 |resizable|{boolean}|enable resizable (default `true`)|
 |resizableLeft|{boolean}|enable left handle resizable (default `false`)|
+|applyDataAttributes|{boolean}|apply primitive `data` keys as `data-*` attributes on `.sc-bar` (default `false`)|
+|tooltip|{boolean \| function}|show hover tooltip (`true` for default text or `(data) => string`)|
+|parseTime|{function}|custom time/date parser `(str: string) => number`|
+|formatTime|{function}|custom time/date formatter `(val: number) => string`|
 
 ### Schedule Data
 
@@ -148,16 +157,20 @@ v5.0.0 removes `jquery` and `jquery-ui` completely and introduces the `TimeSched
 |---|----|-----|
 |title|string|Schedule Row Title|
 |subtitle|string|Schedule Row Description|
+|class|string|Additional CSS class for the row|
+|dataset|object|Key-value pairs applied as `data-*` attributes on the row|
 |schedule|object[]|schedule row array|
 
 ### Schedule Data in Object
 
 |Key|Type|Description|
 |---|----|-----|
-|start|string|HH:ii|
-|end|string|HH:ii|
+|start|string|HH:ii (or custom format when `parseTime` is set)|
+|end|string|HH:ii (or custom format when `parseTime` is set)|
 |text|string|Bar Title|
+|class|string|Additional CSS class for the bar (use CSS to customize bar colors)|
 |data|object|bind data|
+|dataset|object|Key-value pairs applied as `data-*` attributes on the bar|
 
 ### Callback Methods
 
@@ -178,6 +191,12 @@ on add schedule bar callback
 
 #### onScheduleClick(node: HTMLElement, time: string, timeline: number \| string, row: Object)
 on click schedule row cell callback
+
+#### onMouseEnter(node: HTMLElement, data: Object, event: MouseEvent)
+on mouse enter schedule bar callback
+
+#### onMouseLeave(node: HTMLElement, data: Object, event: MouseEvent)
+on mouse leave schedule bar callback
 
 ### Methods
 
@@ -231,6 +250,12 @@ sc.addSchedule(timeline, {
 });
 ```
 
+#### remove schedule / row
+```js
+sc.removeSchedule(barElement); // accepts HTMLElement, ScheduleData, or index
+sc.removeRow(timeline);
+```
+
 #### switch setting
 ```js
 sc.setDraggable(true); // or false
@@ -238,11 +263,41 @@ sc.setDraggable(true); // or false
 ```js
 sc.setResizable(true); // or false
 ```
+```js
+sc.setDragAxis('y'); // 'both', 'x', or 'y'
+```
+
+#### recalculate layout (e.g. when shown in a modal or tab)
+```js
+sc.resize();
+```
 
 #### destroy instance
 ```js
 sc.destroy();
 ```
+
+### Dynamic Data Binding (Ajax / Fetch) & Custom Colors
+
+To load rows dynamically from an API endpoint, pass the JSON object (keyed by timeline ID) to `setRows()`:
+
+```js
+fetch('/api/schedules.json')
+    .then((res) => res.json())
+    .then((rows) => {
+        sc.setRows(rows);
+    });
+```
+
+To paint schedule bars in different colors, set `class` on each schedule item (e.g. `class: 'example2'`) and style it in CSS:
+
+```css
+#schedule .sc-bar.example2 {
+    background-color: #3eb698;
+}
+```
+
+> **Note on local demo**: Opening `demo/index.html` via `file://` blocks `fetch()` requests due to browser CORS restrictions. Run `npm run serve` (or `make up`) and open `http://localhost:3000/demo/` to test the Ajax demo buttons locally.
 
 ## For Development
 
