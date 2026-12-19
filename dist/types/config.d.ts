@@ -26,6 +26,8 @@ export declare const CLASS_NAMES: {
     readonly barResizeHandle: "sc-bar-resize-handle";
     readonly barResizeE: "sc-bar-resize-e";
     readonly barResizeW: "sc-bar-resize-w";
+    readonly tooltip: "sc-tooltip";
+    readonly vertical: "is-vertical";
     readonly draggableDisabled: "is-draggable-disabled";
     readonly resizableDisabled: "is-resizable-disabled";
 };

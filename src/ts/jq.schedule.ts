@@ -5,6 +5,7 @@ import {
 } from './config';
 import {
     addClasses,
+    applyDataset,
     calcStringTime,
     clamp,
     classSelector,
@@ -19,6 +20,7 @@ import {
 } from './lib';
 import type {
     BarMeta,
+    DragAxis,
     DragState,
     ResizeState,
     ResolvedOptions,
@@ -34,10 +36,13 @@ import type {
 } from './types';
 
 export type {
+    DragAxis,
+    OverlapMode,
     RowData,
     ScheduleBgData,
     ScheduleData,
     ScheduleInput,
+    ScheduleOrientation,
     TimelineKey,
     TimelineRowData,
     TimeScheduleInstance,
@@ -63,6 +68,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
     private _mainBox!: HTMLDivElement;
     private _mainScroll!: HTMLDivElement;
     private _main!: HTMLDivElement;
+    private _tooltipEl: HTMLDivElement | null = null;
     private _onScroll: (() => void) | null = null;
     private _onResize: (() => void) | null = null;
 
@@ -102,17 +108,17 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
-     * Convert time string (HH:mm) to seconds.
+     * Convert time string (HH:mm or custom format) to numeric value (seconds by default).
      */
     public calcStringTime(str: string): number {
-        return TimeSchedule.calcStringTime(str);
+        return this.setting.parseTime ? this.setting.parseTime(str) : TimeSchedule.calcStringTime(str);
     }
 
     /**
-     * Format seconds into time string (HH:mm).
+     * Format numeric value into time/date string.
      */
     public formatTime(val: number): string {
-        return TimeSchedule.formatTime(val);
+        return this.setting.formatTime ? this.setting.formatTime(val) : TimeSchedule.formatTime(val);
     }
 
     /**
@@ -164,6 +170,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
      * Clear all schedule bars while keeping timeline rows.
      */
     public resetData(): this {
+        this._hideTooltip();
         this.saveData.schedule = [];
 
         const bars = this.element.querySelectorAll(classSelector(CLASS_NAMES.bar));
@@ -188,26 +195,82 @@ export default class TimeSchedule implements TimeScheduleInstance {
     public addSchedule(timeline: TimelineKey, data: ScheduleInput): this {
         const start = data.start ?? this.formatTime(isNumber(data.startTime) ? data.startTime : 0);
         const end = data.end ?? this.formatTime(isNumber(data.endTime) ? data.endTime : 0);
+        const rawStartTime = isNumber(data.startTime) ? data.startTime : this.calcStringTime(start);
+        const rawEndTime = isNumber(data.endTime) ? data.endTime : this.calcStringTime(end);
+        const normalized = this._normalizeScheduleTimes(rawStartTime, rawEndTime);
         const d: ScheduleData = {
             start: start,
             end: end,
-            startTime: isNumber(data.startTime) ? data.startTime : this.calcStringTime(start),
-            endTime: isNumber(data.endTime) ? data.endTime : this.calcStringTime(end),
+            startTime: normalized.startTime,
+            endTime: normalized.endTime,
             text: data.text,
             timeline: timeline
         };
         if (data.data) {
             d.data = data.data;
         }
+        if (data.dataset) {
+            d.dataset = data.dataset;
+        }
         if (data.class) {
             d.class = data.class;
         }
         const timelineIndex = this._resolveTimelineIndex(timeline);
         if (timelineIndex >= 0) {
+            if (this.setting.overlapMode === 'disallow' && this._hasTimeOverlap(timeline, d.startTime, d.endTime)) {
+                return this;
+            }
             this._addScheduleData(timelineIndex, d);
             this._resetBarPosition(timelineIndex);
         }
         return this;
+    }
+
+    /**
+     * Remove a schedule bar by element, ScheduleData reference, or index.
+     */
+    public removeSchedule(target: HTMLElement | ScheduleData | number): boolean {
+        let item: ScheduleData | undefined;
+        let barEl: HTMLElement | null = null;
+
+        if (target instanceof HTMLElement) {
+            const meta = this._barMeta.get(target);
+            if (!meta) {
+                return false;
+            }
+            item = meta.item;
+            barEl = target;
+        } else {
+            item = isNumber(target) ? this.saveData.schedule[target] : target;
+            if (!item) {
+                return false;
+            }
+            const bars = this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.bar));
+            for (let i = 0; i < bars.length; i++) {
+                if (this._barMeta.get(bars[i])?.item === item) {
+                    barEl = bars[i];
+                    break;
+                }
+            }
+        }
+
+        const idx = this.saveData.schedule.indexOf(item);
+        if (idx === -1) {
+            return false;
+        }
+
+        this.saveData.schedule.splice(idx, 1);
+        this._hideTooltip();
+        if (barEl) {
+            this._barMeta.delete(barEl);
+            barEl.remove();
+        }
+
+        const timelineIndex = this._resolveTimelineIndex(item.timeline);
+        if (timelineIndex >= 0) {
+            this._resetBarPosition(timelineIndex);
+        }
+        return true;
     }
 
     /**
@@ -219,9 +282,45 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
+     * Remove a timeline row and all schedules belonging to it.
+     */
+    public removeRow(timeline: TimelineKey): boolean {
+        const timelineIndex = this._resolveTimelineIndex(timeline);
+        if (timelineIndex < 0) {
+            return false;
+        }
+
+        const actualKey = this._timelineOrder[timelineIndex];
+        const keyStr = String(actualKey);
+
+        this.saveData.schedule = this.saveData.schedule.filter((item) => String(item.timeline) !== keyStr);
+        delete this.saveData.timeline[keyStr];
+        this._timelineOrder.splice(timelineIndex, 1);
+
+        const dataRows = (this._isVertical() ? this._headerScroll : this._dataScroll)
+            .querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
+        const mainRows = this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
+        if (dataRows[timelineIndex]) {
+            dataRows[timelineIndex].remove();
+        }
+        if (mainRows[timelineIndex]) {
+            mainRows[timelineIndex].remove();
+        }
+        if (this._isVertical()) {
+            this._resizeWindow();
+        } else {
+            this._data.style.height = '';
+            this._data.style.height = toPx(this._mainBox.offsetHeight);
+        }
+
+        return true;
+    }
+
+    /**
      * Clear all rows and schedule bars.
      */
     public resetRowData(): this {
+        this._hideTooltip();
         this.saveData.schedule = [];
         this.saveData.timeline = {};
         this._timelineOrder = [];
@@ -283,6 +382,22 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
+     * Set allowed drag movement axis ('both', 'x', or 'y').
+     */
+    public setDragAxis(axis: DragAxis): this {
+        this.setting.dragAxis = axis;
+        return this;
+    }
+
+    /**
+     * Recalculate schedule layout dimensions (useful when revealed inside modals/tabs).
+     */
+    public resize(): this {
+        this._resizeWindow();
+        return this;
+    }
+
+    /**
      * Destroy the instance, removing listeners and generated DOM nodes.
      */
     public destroy(): void {
@@ -298,7 +413,9 @@ export default class TimeSchedule implements TimeScheduleInstance {
             this._resizeObserver.disconnect();
             this._resizeObserver = null;
         }
+        this._tooltipEl = null;
         removeClasses(this.element, this.setting.className);
+        this.element.classList.remove(CLASS_NAMES.vertical);
         this.element.replaceChildren();
         this.saveData = {
             tableStartTime: 0,
@@ -313,14 +430,29 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
+     * Check whether schedule is configured in vertical orientation.
+     */
+    private _isVertical(): boolean {
+        return this.setting.orientation === 'vertical';
+    }
+
+    /**
      * Initialize DOM structure, listeners, and initial rows.
      */
     private _init(): void {
         const config = this.setting;
         let tableStartTime = this.calcStringTime(config.startTime);
         let tableEndTime = this.calcStringTime(config.endTime);
-        tableStartTime -= tableStartTime % config.widthTime;
-        tableEndTime -= tableEndTime % config.widthTime;
+        if (!config.parseTime) {
+            tableStartTime -= tableStartTime % config.widthTime;
+            if (tableEndTime <= tableStartTime) {
+                tableEndTime += 24 * 3600;
+            }
+            const endRemainder = tableEndTime % config.widthTime;
+            if (endRemainder !== 0) {
+                tableEndTime += config.widthTime - endRemainder;
+            }
+        }
 
         this.saveData.tableStartTime = tableStartTime;
         this.saveData.tableEndTime = tableEndTime;
@@ -367,6 +499,9 @@ export default class TimeSchedule implements TimeScheduleInstance {
         this.element.appendChild(menu);
         this.element.appendChild(wrapper);
         addClasses(this.element, config.className);
+        if (this._isVertical()) {
+            this.element.classList.add(CLASS_NAMES.vertical);
+        }
 
         this._headerCell = headerCell;
         this._header = header;
@@ -383,18 +518,24 @@ export default class TimeSchedule implements TimeScheduleInstance {
         };
         this._mainBox.addEventListener('scroll', this._onScroll, { passive: true });
 
+        const headerUnit = config.headerUnit > 0 ? config.headerUnit : 3600;
         let beforeTime = -1;
         for (let t = tableStartTime; t < tableEndTime; t += config.widthTime) {
-            if (beforeTime < 0 || Math.floor(beforeTime / 3600) !== Math.floor(t / 3600)) {
+            if (beforeTime < 0 || Math.floor(beforeTime / headerUnit) !== Math.floor(t / headerUnit)) {
                 const timeEl = document.createElement('div');
                 timeEl.className = CLASS_NAMES.time;
                 timeEl.textContent = this.formatTime(t);
 
-                const nextHour = Math.ceil((t + config.widthTime) / 3600) * 3600;
-                const cn = Math.min(nextHour, tableEndTime) - t;
+                const nextUnit = (Math.floor(t / headerUnit) + 1) * headerUnit;
+                const cn = Math.min(nextUnit, tableEndTime) - t;
                 const cellNum = Math.floor(cn / config.widthTime);
-                timeEl.style.width = toPx(cellNum * config.widthTimeX);
-                this._headerScroll.appendChild(timeEl);
+                if (this._isVertical()) {
+                    timeEl.style.height = toPx(cellNum * config.widthTimeX);
+                    this._dataScroll.appendChild(timeEl);
+                } else {
+                    timeEl.style.width = toPx(cellNum * config.widthTimeX);
+                    this._headerScroll.appendChild(timeEl);
+                }
 
                 beforeTime = t;
             }
@@ -415,6 +556,45 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 this._addRow(key, config.rows[key]);
             }
         }
+    }
+
+    /**
+     * Check whether a time range overlaps with existing schedules on the same timeline.
+     */
+    private _hasTimeOverlap(timeline: TimelineKey, startTime: number, endTime: number, excludeItem?: ScheduleData): boolean {
+        const target = String(timeline);
+        for (let i = 0; i < this.saveData.schedule.length; i++) {
+            const item = this.saveData.schedule[i];
+            if (item === excludeItem || String(item.timeline) !== target) {
+                continue;
+            }
+            if (startTime < item.endTime && endTime > item.startTime) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Normalize schedule start/end times for overnight grids.
+     */
+    private _normalizeScheduleTimes(startTime: number, endTime: number): { startTime: number; endTime: number } {
+        let s = startTime;
+        let e = endTime;
+        if (this.setting.parseTime) {
+            return { startTime: s, endTime: e };
+        }
+        const { tableStartTime, tableEndTime } = this.saveData;
+        if (tableEndTime > 24 * 3600 && s < tableStartTime) {
+            s += 24 * 3600;
+            if (e < tableStartTime) {
+                e += 24 * 3600;
+            }
+        }
+        if (e < s) {
+            e += 24 * 3600;
+        }
+        return { startTime: s, endTime: e };
     }
 
     /**
@@ -473,7 +653,8 @@ export default class TimeSchedule implements TimeScheduleInstance {
         }
 
         const st = Math.ceil((data.startTime - saveData.tableStartTime) / setting.widthTime);
-        const et = Math.floor((data.endTime - saveData.tableStartTime) / setting.widthTime);
+        const rawEt = Math.ceil((data.endTime - saveData.tableStartTime) / setting.widthTime);
+        const et = data.endTime > data.startTime ? Math.max(st + 1, rawEt) : rawEt;
         const bar = document.createElement('div');
         bar.className = CLASS_NAMES.bgBar;
         const textSpan = document.createElement('span');
@@ -483,10 +664,17 @@ export default class TimeSchedule implements TimeScheduleInstance {
         }
         bar.appendChild(textSpan);
 
-        bar.style.left = toPx(st * setting.widthTimeX);
-        bar.style.top = toPx(0);
-        bar.style.width = toPx((et - st) * setting.widthTimeX);
-        bar.style.height = toPx(targetRow.offsetHeight);
+        if (this._isVertical()) {
+            bar.style.left = toPx(0);
+            bar.style.top = toPx(st * setting.widthTimeX);
+            bar.style.width = toPx(targetRow.offsetWidth);
+            bar.style.height = toPx((et - st) * setting.widthTimeX);
+        } else {
+            bar.style.left = toPx(st * setting.widthTimeX);
+            bar.style.top = toPx(0);
+            bar.style.width = toPx((et - st) * setting.widthTimeX);
+            bar.style.height = toPx(targetRow.offsetHeight);
+        }
 
         if (data.class) {
             addClasses(bar, data.class);
@@ -506,7 +694,8 @@ export default class TimeSchedule implements TimeScheduleInstance {
         const saveData = this.saveData;
 
         const st = Math.ceil((data.startTime - saveData.tableStartTime) / setting.widthTime);
-        const et = Math.floor((data.endTime - saveData.tableStartTime) / setting.widthTime);
+        const rawEt = Math.ceil((data.endTime - saveData.tableStartTime) / setting.widthTime);
+        const et = data.endTime > data.startTime ? Math.max(st + 1, rawEt) : rawEt;
 
         const bar = document.createElement('div');
         bar.className = CLASS_NAMES.bar;
@@ -540,13 +729,26 @@ export default class TimeSchedule implements TimeScheduleInstance {
         }
 
         const snum = this._getScheduleCount(data.timeline);
-        bar.style.left = toPx(st * setting.widthTimeX);
-        bar.style.top = toPx((snum * setting.timeLineY) + setting.timeLinePaddingTop);
-        bar.style.width = toPx((et - st) * setting.widthTimeX);
-        bar.style.height = toPx(setting.timeLineY);
+        if (this._isVertical()) {
+            bar.style.left = toPx((snum * setting.timeLineY) + setting.timeLinePaddingTop);
+            bar.style.top = toPx(st * setting.widthTimeX);
+            bar.style.width = toPx(setting.timeLineY);
+            bar.style.height = toPx((et - st) * setting.widthTimeX);
+        } else {
+            bar.style.left = toPx(st * setting.widthTimeX);
+            bar.style.top = toPx((snum * setting.timeLineY) + setting.timeLinePaddingTop);
+            bar.style.width = toPx((et - st) * setting.widthTimeX);
+            bar.style.height = toPx(setting.timeLineY);
+        }
 
         if (data.class) {
             addClasses(bar, data.class);
+        }
+        if (setting.applyDataAttributes && data.data) {
+            applyDataset(bar, data.data);
+        }
+        if (data.dataset) {
+            applyDataset(bar, data.dataset);
         }
         if (!setting.draggable) {
             bar.classList.add(CLASS_NAMES.draggableDisabled);
@@ -563,7 +765,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
 
         saveData.schedule.push(data);
         const key = saveData.schedule.length - 1;
-        this._barMeta.set(bar, { key: key });
+        this._barMeta.set(bar, { item: data });
 
         if (setting.onAppendSchedule) {
             setting.onAppendSchedule.call(this, bar, data);
@@ -592,8 +794,10 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 return;
             }
 
-            const dx = event.clientX - dragState.startClientX;
-            const dy = event.clientY - dragState.startClientY;
+            const rawDx = (event.clientX - dragState.startClientX) + (this._mainBox.scrollLeft - dragState.initialScrollLeft);
+            const rawDy = (event.clientY - dragState.startClientY) + (this._mainBox.scrollTop - dragState.initialScrollTop);
+            const dx = this.setting.dragAxis === 'y' ? 0 : rawDx;
+            const dy = this.setting.dragAxis === 'x' ? 0 : rawDy;
 
             if (!dragState.isDragging) {
                 if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) {
@@ -604,17 +808,25 @@ export default class TimeSchedule implements TimeScheduleInstance {
             }
 
             const step = this.setting.widthTimeX;
-            const snappedLeft = snapToStep(dragState.initialLeft + dx, step);
-            const clampedLeft = clamp(snappedLeft, 0, dragState.maxLeft);
-            const clampedTop = clamp(dragState.initialTop + dy, dragState.minTop, dragState.maxTop);
+            let clampedLeft: number;
+            let clampedTop: number;
+            if (this._isVertical()) {
+                const snappedTop = snapToStep(dragState.initialTop + dy, step);
+                clampedTop = clamp(snappedTop, 0, dragState.maxTop);
+                clampedLeft = clamp(dragState.initialLeft + dx, dragState.minTop, dragState.maxLeft);
+            } else {
+                const snappedLeft = snapToStep(dragState.initialLeft + dx, step);
+                clampedLeft = clamp(snappedLeft, 0, dragState.maxLeft);
+                clampedTop = clamp(dragState.initialTop + dy, dragState.minTop, dragState.maxTop);
+            }
 
             bar.style.left = toPx(clampedLeft);
             bar.style.top = toPx(clampedTop);
 
             const meta = this._barMeta.get(bar);
-            const scheduleItem = meta ? this.saveData.schedule[meta.key] : null;
+            const scheduleItem = meta ? meta.item : null;
             if (scheduleItem) {
-                this._rewriteBarText(bar, scheduleItem, clampedLeft);
+                this._rewriteBarText(bar, scheduleItem, this._isVertical() ? clampedTop : clampedLeft);
             }
         };
 
@@ -642,8 +854,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
             bar.classList.remove(CLASS_NAMES.barDragging);
 
             const meta = this._barMeta.get(bar);
-            const scKey = meta ? meta.key : -1;
-            const scheduleItem = this.saveData.schedule[scKey];
+            const scheduleItem = meta ? meta.item : null;
 
             if (!state.isDragging) {
                 if (!cancelled && this.setting.onClick && scheduleItem) {
@@ -662,7 +873,12 @@ export default class TimeSchedule implements TimeScheduleInstance {
             }
 
             const timelineEls = Array.from(this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline)));
-            const targetIndex = this._findTimelineIndexByY(timelineEls, event.clientY, state.startTimelineIndex);
+            const isVertical = this._isVertical();
+            const targetIndex = (isVertical ? this.setting.dragAxis === 'y' : this.setting.dragAxis === 'x')
+                ? state.startTimelineIndex
+                : (isVertical
+                    ? this._findTimelineIndexByX(timelineEls, event.clientX, state.startTimelineIndex)
+                    : this._findTimelineIndexByY(timelineEls, event.clientY, state.startTimelineIndex));
 
             const oldTimelineIndex = state.startTimelineIndex;
             const targetTimelineEl = timelineEls[targetIndex];
@@ -671,14 +887,33 @@ export default class TimeSchedule implements TimeScheduleInstance {
             }
 
             if (scheduleItem) {
-                if (targetIndex >= 0 && isDefined(this._timelineOrder[targetIndex])) {
-                    scheduleItem.timeline = this._timelineOrder[targetIndex];
+                const targetTimeline = (targetIndex >= 0 && isDefined(this._timelineOrder[targetIndex]))
+                    ? this._timelineOrder[targetIndex]
+                    : scheduleItem.timeline;
+
+                const pos = isVertical ? bar.offsetTop : bar.offsetLeft;
+                const duration = scheduleItem.endTime - scheduleItem.startTime;
+                const start = this.saveData.tableStartTime + (Math.round(pos / this.setting.widthTimeX) * this.setting.widthTime);
+                const end = start + duration;
+
+                if (
+                    this.setting.overlapMode === 'disallow' &&
+                    isDefined(targetTimeline) &&
+                    this._hasTimeOverlap(targetTimeline, start, end, scheduleItem)
+                ) {
+                    if (state.startTimelineEl && targetTimelineEl !== state.startTimelineEl) {
+                        state.startTimelineEl.appendChild(bar);
+                    }
+                    bar.style.left = toPx(state.initialLeft);
+                    bar.style.top = toPx(state.initialTop);
+                    this._resetBarPosition(oldTimelineIndex);
+                    this._rewriteBarText(bar, scheduleItem);
+                    return;
                 }
 
-                const x = bar.offsetLeft;
-                const duration = scheduleItem.endTime - scheduleItem.startTime;
-                const start = this.saveData.tableStartTime + (Math.round(x / this.setting.widthTimeX) * this.setting.widthTime);
-                const end = start + duration;
+                if (isDefined(targetTimeline)) {
+                    scheduleItem.timeline = targetTimeline;
+                }
 
                 scheduleItem.start = this.formatTime(start);
                 scheduleItem.end = this.formatTime(end);
@@ -699,6 +934,29 @@ export default class TimeSchedule implements TimeScheduleInstance {
 
         bar.addEventListener('dragstart', (event: DragEvent) => {
             event.preventDefault();
+        });
+
+        bar.addEventListener('mouseenter', (event: MouseEvent) => {
+            const meta = this._barMeta.get(bar);
+            const scheduleItem = meta ? meta.item : null;
+            if (!scheduleItem) {
+                return;
+            }
+            if (this.setting.tooltip) {
+                this._showTooltip(bar, scheduleItem);
+            }
+            if (this.setting.onMouseEnter) {
+                this.setting.onMouseEnter.call(this, bar, scheduleItem, event);
+            }
+        });
+
+        bar.addEventListener('mouseleave', (event: MouseEvent) => {
+            this._hideTooltip();
+            const meta = this._barMeta.get(bar);
+            const scheduleItem = meta ? meta.item : null;
+            if (scheduleItem && this.setting.onMouseLeave) {
+                this.setting.onMouseLeave.call(this, bar, scheduleItem, event);
+            }
         });
 
         bar.addEventListener('pointerdown', (event: PointerEvent) => {
@@ -722,6 +980,8 @@ export default class TimeSchedule implements TimeScheduleInstance {
                     startClientY: event.clientY,
                     initialLeft: 0,
                     initialTop: 0,
+                    initialScrollLeft: 0,
+                    initialScrollTop: 0,
                     maxLeft: 0,
                     minTop: 0,
                     maxTop: 0,
@@ -746,9 +1006,17 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 startClientY: event.clientY,
                 initialLeft: bar.offsetLeft,
                 initialTop: bar.offsetTop,
-                maxLeft: Math.max(0, this._getTotalWidth() - bar.offsetWidth),
-                minTop: startTimelineRect ? (mainRect.top - startTimelineRect.top) : 0,
-                maxTop: startTimelineRect ? (mainRect.bottom - startTimelineRect.top - bar.offsetHeight) : 0,
+                initialScrollLeft: this._mainBox.scrollLeft,
+                initialScrollTop: this._mainBox.scrollTop,
+                maxLeft: this._isVertical()
+                    ? (startTimelineRect ? (mainRect.right - startTimelineRect.left - bar.offsetWidth) : 0)
+                    : Math.max(0, this._getTotalWidth() - bar.offsetWidth),
+                minTop: this._isVertical()
+                    ? (startTimelineRect ? (mainRect.left - startTimelineRect.left) : 0)
+                    : (startTimelineRect ? (mainRect.top - startTimelineRect.top) : 0),
+                maxTop: this._isVertical()
+                    ? Math.max(0, this._getTotalWidth() - bar.offsetHeight)
+                    : (startTimelineRect ? (mainRect.bottom - startTimelineRect.top - bar.offsetHeight) : 0),
                 startTimelineEl: startTimelineEl,
                 startTimelineIndex: startTimelineIndex,
                 isDragging: false
@@ -783,23 +1051,35 @@ export default class TimeSchedule implements TimeScheduleInstance {
 
             const step = this.setting.widthTimeX;
             const minWidth = step;
-            const dx = event.clientX - resizeState.startClientX;
+            const isVertical = this._isVertical();
+            const delta = isVertical
+                ? (event.clientY - resizeState.startClientX) + (this._mainBox.scrollTop - resizeState.initialScrollLeft)
+                : (event.clientX - resizeState.startClientX) + (this._mainBox.scrollLeft - resizeState.initialScrollLeft);
 
             if (direction === 'e') {
-                const maxWidth = Math.max(minWidth, resizeState.totalWidth - resizeState.initialLeft);
-                const snappedWidth = snapToStep(resizeState.initialWidth + dx, step);
-                const newWidth = clamp(snappedWidth, minWidth, maxWidth);
-                bar.style.width = toPx(newWidth);
-                updatePreviewTime(resizeState.initialLeft, newWidth);
+                const maxSize = Math.max(minWidth, resizeState.totalWidth - resizeState.initialLeft);
+                const snappedSize = snapToStep(resizeState.initialWidth + delta, step);
+                const newSize = clamp(snappedSize, minWidth, maxSize);
+                if (isVertical) {
+                    bar.style.height = toPx(newSize);
+                } else {
+                    bar.style.width = toPx(newSize);
+                }
+                updatePreviewTime(resizeState.initialLeft, newSize);
             } else {
-                const rightEdge = resizeState.initialLeft + resizeState.initialWidth;
-                const maxLeft = Math.max(0, rightEdge - minWidth);
-                const snappedLeft = snapToStep(resizeState.initialLeft + dx, step);
-                const newLeft = clamp(snappedLeft, 0, maxLeft);
-                const newWidth = rightEdge - newLeft;
-                bar.style.left = toPx(newLeft);
-                bar.style.width = toPx(newWidth);
-                updatePreviewTime(newLeft, newWidth);
+                const endEdge = resizeState.initialLeft + resizeState.initialWidth;
+                const maxStart = Math.max(0, endEdge - minWidth);
+                const snappedStart = snapToStep(resizeState.initialLeft + delta, step);
+                const newStart = clamp(snappedStart, 0, maxStart);
+                const newSize = endEdge - newStart;
+                if (isVertical) {
+                    bar.style.top = toPx(newStart);
+                    bar.style.height = toPx(newSize);
+                } else {
+                    bar.style.left = toPx(newStart);
+                    bar.style.width = toPx(newSize);
+                }
+                updatePreviewTime(newStart, newSize);
             }
         };
 
@@ -827,11 +1107,17 @@ export default class TimeSchedule implements TimeScheduleInstance {
             bar.classList.remove(CLASS_NAMES.barResizing);
 
             const meta = this._barMeta.get(bar);
-            const scheduleItem = meta ? this.saveData.schedule[meta.key] : null;
+            const scheduleItem = meta ? meta.item : null;
 
+            const isVertical = this._isVertical();
             if (cancelled) {
-                bar.style.left = toPx(state.initialLeft);
-                bar.style.width = toPx(state.initialWidth);
+                if (isVertical) {
+                    bar.style.top = toPx(state.initialLeft);
+                    bar.style.height = toPx(state.initialWidth);
+                } else {
+                    bar.style.left = toPx(state.initialLeft);
+                    bar.style.width = toPx(state.initialWidth);
+                }
                 if (scheduleItem) {
                     this._rewriteBarText(bar, scheduleItem);
                 }
@@ -842,10 +1128,26 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 return;
             }
 
-            const x = bar.offsetLeft;
-            const w = bar.offsetWidth;
-            const start = this.saveData.tableStartTime + (Math.round(x / this.setting.widthTimeX) * this.setting.widthTime);
-            const end = this.saveData.tableStartTime + (Math.round((x + w) / this.setting.widthTimeX) * this.setting.widthTime);
+            const pos = isVertical ? bar.offsetTop : bar.offsetLeft;
+            const size = isVertical ? bar.offsetHeight : bar.offsetWidth;
+            const start = this.saveData.tableStartTime + (Math.round(pos / this.setting.widthTimeX) * this.setting.widthTime);
+            const end = this.saveData.tableStartTime + (Math.round((pos + size) / this.setting.widthTimeX) * this.setting.widthTime);
+
+            if (
+                this.setting.overlapMode === 'disallow' &&
+                isDefined(scheduleItem.timeline) &&
+                this._hasTimeOverlap(scheduleItem.timeline, start, end, scheduleItem)
+            ) {
+                if (isVertical) {
+                    bar.style.top = toPx(state.initialLeft);
+                    bar.style.height = toPx(state.initialWidth);
+                } else {
+                    bar.style.left = toPx(state.initialLeft);
+                    bar.style.width = toPx(state.initialWidth);
+                }
+                this._rewriteBarText(bar, scheduleItem);
+                return;
+            }
 
             scheduleItem.start = this.formatTime(start);
             scheduleItem.end = this.formatTime(end);
@@ -874,11 +1176,13 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 resizeState = null;
             }
 
+            const isVertical = this._isVertical();
             resizeState = {
                 pointerId: event.pointerId,
-                startClientX: event.clientX,
-                initialLeft: bar.offsetLeft,
-                initialWidth: bar.offsetWidth,
+                startClientX: isVertical ? event.clientY : event.clientX,
+                initialLeft: isVertical ? bar.offsetTop : bar.offsetLeft,
+                initialWidth: isVertical ? bar.offsetHeight : bar.offsetWidth,
+                initialScrollLeft: isVertical ? this._mainBox.scrollTop : this._mainBox.scrollLeft,
                 totalWidth: this._getTotalWidth()
             };
 
@@ -890,23 +1194,69 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
-     * Find which timeline row index contains the given viewport Y coordinate.
+     * Show floating tooltip near a schedule bar.
      */
-    private _findTimelineIndexByY(timelineEls: HTMLElement[], clientY: number, fallbackIndex: number): number {
+    private _showTooltip(bar: HTMLElement, data: ScheduleData): void {
+        if (!this._tooltipEl) {
+            this._tooltipEl = document.createElement('div');
+            this._tooltipEl.className = CLASS_NAMES.tooltip;
+            this.element.style.position = this.element.style.position || 'relative';
+            this.element.appendChild(this._tooltipEl);
+        }
+        const text = typeof this.setting.tooltip === 'function'
+            ? this.setting.tooltip(data)
+            : `${data.start}-${data.end}${data.text ? ` ${data.text}` : ''}`;
+        this._tooltipEl.textContent = text;
+        this._tooltipEl.style.display = 'block';
+
+        const rootRect = this.element.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        this._tooltipEl.style.left = toPx(Math.max(0, barRect.left - rootRect.left));
+        this._tooltipEl.style.top = toPx(Math.max(0, barRect.top - rootRect.top - this._tooltipEl.offsetHeight - 6));
+    }
+
+    /**
+     * Hide floating tooltip.
+     */
+    private _hideTooltip(): void {
+        if (this._tooltipEl) {
+            this._tooltipEl.style.display = 'none';
+        }
+    }
+
+    /**
+     * Find which timeline row/column index contains the given viewport coordinate.
+     */
+    private _findTimelineIndexByAxis(
+        timelineEls: HTMLElement[],
+        clientPos: number,
+        fallbackIndex: number,
+        axis: 'x' | 'y'
+    ): number {
         if (!timelineEls.length) {
             return fallbackIndex;
         }
+        const startProp = axis === 'y' ? 'top' : 'left';
+        const endProp = axis === 'y' ? 'bottom' : 'right';
         for (let i = 0; i < timelineEls.length; i++) {
             const rect = timelineEls[i].getBoundingClientRect();
-            if (clientY >= rect.top && clientY <= rect.bottom) {
+            if (clientPos >= rect[startProp] && clientPos <= rect[endProp]) {
                 return i;
             }
         }
         const firstRect = timelineEls[0].getBoundingClientRect();
-        if (clientY < firstRect.top) {
+        if (clientPos < firstRect[startProp]) {
             return 0;
         }
         return timelineEls.length - 1;
+    }
+
+    private _findTimelineIndexByY(timelineEls: HTMLElement[], clientY: number, fallbackIndex: number): number {
+        return this._findTimelineIndexByAxis(timelineEls, clientY, fallbackIndex, 'y');
+    }
+
+    private _findTimelineIndexByX(timelineEls: HTMLElement[], clientX: number, fallbackIndex: number): number {
+        return this._findTimelineIndexByAxis(timelineEls, clientX, fallbackIndex, 'x');
     }
 
     /**
@@ -936,7 +1286,11 @@ export default class TimeSchedule implements TimeScheduleInstance {
         if (setting.onInitRow) {
             setting.onInitRow.call(this, dataRow, row);
         }
-        this._dataScroll.appendChild(dataRow);
+        if (this._isVertical()) {
+            this._headerScroll.appendChild(dataRow);
+        } else {
+            this._dataScroll.appendChild(dataRow);
+        }
 
         const timelineRow = document.createElement('div');
         timelineRow.className = CLASS_NAMES.timeline;
@@ -945,7 +1299,11 @@ export default class TimeSchedule implements TimeScheduleInstance {
         for (let t = saveData.tableStartTime; t < saveData.tableEndTime; t += setting.widthTime) {
             const tl = document.createElement('div');
             tl.className = CLASS_NAMES.timelineCell;
-            tl.style.width = toPx(setting.widthTimeX);
+            if (this._isVertical()) {
+                tl.style.height = toPx(setting.widthTimeX);
+            } else {
+                tl.style.width = toPx(setting.widthTimeX);
+            }
             const formattedTime = this.formatTime(t);
             tl.dataset.time = formattedTime;
             tl.dataset.timeline = timelineKey;
@@ -973,6 +1331,10 @@ export default class TimeSchedule implements TimeScheduleInstance {
             addClasses(dataRow, row.class);
             addClasses(timelineRow, row.class);
         }
+        if (row.dataset) {
+            applyDataset(dataRow, row.dataset);
+            applyDataset(timelineRow, row.dataset);
+        }
 
         if (row.schedule) {
             for (let i = 0; i < row.schedule.length; i++) {
@@ -980,11 +1342,15 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 const s = bdata.start ?? this.formatTime(isNumber(bdata.startTime) ? bdata.startTime : 0);
                 const e = bdata.end ?? this.formatTime(isNumber(bdata.endTime) ? bdata.endTime : 0);
 
+                const rawStart = isNumber(bdata.startTime) ? bdata.startTime : this.calcStringTime(s);
+                const rawEnd = isNumber(bdata.endTime) ? bdata.endTime : this.calcStringTime(e);
+                const normalized = this._normalizeScheduleTimes(rawStart, rawEnd);
+
                 const data: ScheduleData = {
                     start: s,
                     end: e,
-                    startTime: isNumber(bdata.startTime) ? bdata.startTime : this.calcStringTime(s),
-                    endTime: isNumber(bdata.endTime) ? bdata.endTime : this.calcStringTime(e),
+                    startTime: normalized.startTime,
+                    endTime: normalized.endTime,
                     timeline: timeline,
                     data: bdata.data ? bdata.data : {}
                 };
@@ -993,6 +1359,12 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 }
                 if (bdata.class) {
                     data.class = bdata.class;
+                }
+                if (bdata.dataset) {
+                    data.dataset = bdata.dataset;
+                }
+                if (setting.overlapMode === 'disallow' && this._hasTimeOverlap(timeline, data.startTime, data.endTime)) {
+                    continue;
                 }
                 this._addScheduleData(id, data);
             }
@@ -1005,7 +1377,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
             for (let i = 0; i < bars.length; i++) {
                 const meta = this._barMeta.get(bars[i]);
                 if (meta) {
-                    setting.onAppendRow.call(this, bars[i], saveData.schedule[meta.key]);
+                    setting.onAppendRow.call(this, bars[i], meta.item);
                 }
             }
         }
@@ -1014,11 +1386,11 @@ export default class TimeSchedule implements TimeScheduleInstance {
     /**
      * Update the time label inside a schedule bar.
      */
-    private _rewriteBarText(node: HTMLElement, data: ScheduleData, leftPx?: number): void {
+    private _rewriteBarText(node: HTMLElement, data: ScheduleData, posPx?: number): void {
         const setting = this.setting;
         const saveData = this.saveData;
-        const x = isNumber(leftPx) ? leftPx : node.offsetLeft;
-        const start = saveData.tableStartTime + (Math.round(x / setting.widthTimeX) * setting.widthTime);
+        const pos = isNumber(posPx) ? posPx : (this._isVertical() ? node.offsetTop : node.offsetLeft);
+        const start = saveData.tableStartTime + (Math.round(pos / setting.widthTimeX) * setting.widthTime);
         const end = start + (data.endTime - data.startTime);
         const timeEl = node.querySelector(classSelector(CLASS_NAMES.barTime));
         if (timeEl) {
@@ -1037,18 +1409,31 @@ export default class TimeSchedule implements TimeScheduleInstance {
             return;
         }
 
+        const isVertical = this._isVertical();
         const barList = targetRow.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.bar));
-        const codes: Array<{ code: number; x: number }> = [];
+        if (setting.overlapMode === 'overlap') {
+            for (let i = 0; i < barList.length; i++) {
+                if (isVertical) {
+                    barList[i].style.left = toPx(setting.timeLinePaddingTop);
+                } else {
+                    barList[i].style.top = toPx(setting.timeLinePaddingTop);
+                }
+            }
+            this._resizeRow(n, 1);
+            return;
+        }
+
+        const codes: Array<{ code: number; pos: number }> = [];
         const check: number[][] = [];
 
         for (let i = 0; i < barList.length; i++) {
             codes.push({
                 code: i,
-                x: barList[i].offsetLeft
+                pos: isVertical ? barList[i].offsetTop : barList[i].offsetLeft
             });
         }
 
-        codes.sort((a, b) => a.x - b.x);
+        codes.sort((a, b) => a.pos - b.pos);
 
         for (let i = 0; i < codes.length; i++) {
             const c1 = codes[i].code;
@@ -1061,10 +1446,10 @@ export default class TimeSchedule implements TimeScheduleInstance {
                     const c2 = check[h][j];
                     const e2El = barList[c2];
 
-                    const s1 = e1El.offsetLeft;
-                    const e1 = s1 + e1El.offsetWidth;
-                    const s2 = e2El.offsetLeft;
-                    const e2 = s2 + e2El.offsetWidth;
+                    const s1 = isVertical ? e1El.offsetTop : e1El.offsetLeft;
+                    const e1 = s1 + (isVertical ? e1El.offsetHeight : e1El.offsetWidth);
+                    const s2 = isVertical ? e2El.offsetTop : e2El.offsetLeft;
+                    const e2 = s2 + (isVertical ? e2El.offsetHeight : e2El.offsetWidth);
                     if (s1 < e2 && e1 > s2) {
                         next = true;
                         break;
@@ -1078,7 +1463,11 @@ export default class TimeSchedule implements TimeScheduleInstance {
             if (!check[h]) {
                 check[h] = [];
             }
-            e1El.style.top = toPx((h * setting.timeLineY) + setting.timeLinePaddingTop);
+            if (isVertical) {
+                e1El.style.left = toPx((h * setting.timeLineY) + setting.timeLinePaddingTop);
+            } else {
+                e1El.style.top = toPx((h * setting.timeLineY) + setting.timeLinePaddingTop);
+            }
             check[h].push(c1);
         }
 
@@ -1086,24 +1475,41 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
-     * Resize both data and main timeline rows to fit stacked schedule bars.
+     * Resize both data and main timeline rows (or columns in vertical mode) to fit stacked schedule bars.
      */
-    private _resizeRow(n: number, height: number): void {
+    private _resizeRow(n: number, depth: number): void {
         const setting = this.setting;
-        const h = Math.max(height, 1);
-        const rowHeight = (h * setting.timeLineY) + setting.timeLineBorder + setting.timeLinePaddingTop + setting.timeLinePaddingBottom;
+        const d = Math.max(depth, 1);
+        const rowSize = (d * setting.timeLineY) + setting.timeLineBorder + setting.timeLinePaddingTop + setting.timeLinePaddingBottom;
+
+        if (this._isVertical()) {
+            const headerCols = this._headerScroll.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
+            const mainCols = this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
+            if (headerCols[n]) {
+                headerCols[n].style.width = toPx(rowSize);
+            }
+            if (mainCols[n]) {
+                mainCols[n].style.width = toPx(rowSize);
+                const bgBars = mainCols[n].querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.bgBar));
+                for (let i = 0; i < bgBars.length; i++) {
+                    bgBars[i].style.width = toPx(rowSize);
+                }
+            }
+            this._resizeWindow();
+            return;
+        }
 
         const dataRows = this._data.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
         const mainRows = this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
 
         if (dataRows[n]) {
-            dataRows[n].style.height = toPx(rowHeight);
+            dataRows[n].style.height = toPx(rowSize);
         }
         if (mainRows[n]) {
-            mainRows[n].style.height = toPx(rowHeight);
+            mainRows[n].style.height = toPx(rowSize);
             const bgBars = mainRows[n].querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.bgBar));
             for (let i = 0; i < bgBars.length; i++) {
-                bgBars[i].style.height = toPx(rowHeight);
+                bgBars[i].style.height = toPx(rowSize);
             }
         }
 
@@ -1112,19 +1518,38 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
-     * Recalculate horizontal dimensions on container or window resize.
+     * Recalculate horizontal/vertical dimensions on container or window resize.
      */
     private _resizeWindow(): void {
         const setting = this.setting;
         const scWidth = this.element.clientWidth;
         const scMainWidth = Math.max(0, scWidth - setting.dataWidth - setting.verticalScrollbar);
-        const totalGridWidth = this._getTotalWidth();
 
         this._headerCell.style.width = toPx(setting.dataWidth);
         this._data.style.width = toPx(setting.dataWidth);
         this._dataScroll.style.width = toPx(setting.dataWidth);
         this._header.style.width = toPx(scMainWidth);
         this._mainBox.style.width = toPx(scMainWidth);
+
+        if (this._isVertical()) {
+            const totalTimeHeight = this._getTotalWidth();
+            const cols = this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
+            let totalColWidth = 0;
+            for (let i = 0; i < cols.length; i++) {
+                totalColWidth += parseFloat(cols[i].style.width) || setting.timeLineY;
+            }
+            const gridWidth = Math.max(scMainWidth, totalColWidth);
+            this._headerScroll.style.width = toPx(gridWidth);
+            this._mainScroll.style.width = toPx(gridWidth);
+            this._mainScroll.style.height = toPx(totalTimeHeight);
+            this._main.style.height = toPx(totalTimeHeight);
+            this._dataScroll.style.height = toPx(totalTimeHeight);
+            this._data.style.height = '';
+            this._data.style.height = toPx(this._mainBox.offsetHeight);
+            return;
+        }
+
+        const totalGridWidth = this._getTotalWidth();
         this._headerScroll.style.width = toPx(totalGridWidth);
         this._mainScroll.style.width = toPx(totalGridWidth);
     }
@@ -1142,27 +1567,35 @@ export default class TimeSchedule implements TimeScheduleInstance {
             return;
         }
 
+        const isVertical = this._isVertical();
         const barList = targetRow.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.bar));
-        const baseLeft = baseTimeLineCell.offsetLeft;
-        const totalGridWidth = this._getTotalWidth();
+        const basePos = isVertical ? baseTimeLineCell.offsetTop : baseTimeLineCell.offsetLeft;
+        const totalGridSize = this._getTotalWidth();
 
         for (let i = 0; i < barList.length; i++) {
             const bar = barList[i];
-            if (baseLeft <= bar.offsetLeft) {
-                const v1 = bar.offsetLeft + (setting.widthTimeX * moveWidth);
-                const v2 = totalGridWidth - bar.offsetWidth;
-                bar.style.left = toPx(clamp(v1, 0, v2));
+            const barPos = isVertical ? bar.offsetTop : bar.offsetLeft;
+            const barSize = isVertical ? bar.offsetHeight : bar.offsetWidth;
+            if (basePos <= barPos) {
+                const v1 = barPos + (setting.widthTimeX * moveWidth);
+                const v2 = totalGridSize - barSize;
+                const nextPos = clamp(v1, 0, v2);
+                if (isVertical) {
+                    bar.style.top = toPx(nextPos);
+                } else {
+                    bar.style.left = toPx(nextPos);
+                }
 
                 const meta = this._barMeta.get(bar);
-                const scheduleItem = meta ? saveData.schedule[meta.key] : null;
+                const scheduleItem = meta ? meta.item : null;
                 if (scheduleItem) {
-                    const start = saveData.tableStartTime + (Math.round(bar.offsetLeft / setting.widthTimeX) * setting.widthTime);
+                    const start = saveData.tableStartTime + (Math.round(nextPos / setting.widthTimeX) * setting.widthTime);
                     const end = start + (scheduleItem.endTime - scheduleItem.startTime);
                     scheduleItem.start = this.formatTime(start);
                     scheduleItem.end = this.formatTime(end);
                     scheduleItem.startTime = start;
                     scheduleItem.endTime = end;
-                    this._rewriteBarText(bar, scheduleItem);
+                    this._rewriteBarText(bar, scheduleItem, nextPos);
 
                     if (setting.onChange) {
                         setting.onChange.call(this, bar, scheduleItem);

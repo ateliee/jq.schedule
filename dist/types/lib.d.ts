@@ -54,3 +54,7 @@ export declare function calcStringTime(str: string): number;
  * Format seconds into time string (HH:mm).
  */
 export declare function formatTime(val: number): string;
+/**
+ * Apply primitive key-value pairs as HTML data-* attributes on an element.
+ */
+export declare function applyDataset(element: HTMLElement, attrs?: Record<string, unknown>): void;

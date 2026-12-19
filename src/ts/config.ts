@@ -27,6 +27,8 @@ export const CLASS_NAMES = {
     barResizeHandle: 'sc-bar-resize-handle',
     barResizeE: 'sc-bar-resize-e',
     barResizeW: 'sc-bar-resize-w',
+    tooltip: 'sc-tooltip',
+    vertical: 'is-vertical',
     draggableDisabled: 'is-draggable-disabled',
     resizableDisabled: 'is-resizable-disabled'
 } as const;
@@ -37,6 +39,7 @@ export const DRAG_THRESHOLD = 4;
 
 export const DEFAULT_OPTIONS: ResolvedOptions = {
     className: CLASS_NAMES.root,
+    orientation: 'horizontal',
     rows: {},
     startTime: '07:00',
     endTime: '19:30',
@@ -51,14 +54,23 @@ export const DEFAULT_OPTIONS: ResolvedOptions = {
     dataWidth: 160, // data column width
     verticalScrollbar: 0, // vertical scrollbar width
     bundleMoveWidth: 1, // width to move all schedules to the right of the clicked time cell
+    headerUnit: 3600,
+    parseTime: null,
+    formatTime: null,
     draggable: true,
+    dragAxis: 'both',
+    overlapMode: 'stack',
     resizable: true,
     resizableLeft: false,
+    applyDataAttributes: false,
+    tooltip: false,
     // callbacks
     onInitRow: null,
     onChange: null,
     onClick: null,
     onAppendRow: null,
     onAppendSchedule: null,
-    onScheduleClick: null
+    onScheduleClick: null,
+    onMouseEnter: null,
+    onMouseLeave: null
 };
