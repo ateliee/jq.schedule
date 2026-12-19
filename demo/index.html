@@ -118,8 +118,45 @@
             <button id="event_scheduleData" class="btn btn-info" style="margin-bottom: 12px;">scheduleData()</button>
             <button id="event_setDraggable" class="btn btn-info" style="margin-bottom: 12px;">toggleDraggable</button>
             <button id="event_setResizable" class="btn btn-info" style="margin-bottom: 12px;">toggleResizable</button>
+            <button id="event_removeLastSchedule" class="btn btn-warning" style="margin-bottom: 12px;">removeSchedule(last)</button>
+            <button id="event_removeLastRow" class="btn btn-warning" style="margin-bottom: 12px;">removeRow(last)</button>
+            <button id="event_resize" class="btn btn-default" style="margin-bottom: 12px;">resize()</button>
             <button id="event_resetData" class="btn btn-danger" style="margin-bottom: 12px;">resetData()</button>
             <button id="event_resetRowData" class="btn btn-danger" style="margin-bottom: 12px;">resetRowData()</button>
+        </div>
+        <h3>Options</h3>
+        <div class="well well-sm form-inline" style="margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+            <label>Orientation:
+                <select id="opt_orientation" class="form-control input-sm">
+                    <option value="horizontal" selected>horizontal</option>
+                    <option value="vertical">vertical</option>
+                </select>
+            </label>
+            <label>Drag Axis:
+                <select id="opt_dragAxis" class="form-control input-sm">
+                    <option value="both" selected>both</option>
+                    <option value="x">x</option>
+                    <option value="y">y</option>
+                </select>
+            </label>
+            <label>Overlap Mode:
+                <select id="opt_overlapMode" class="form-control input-sm">
+                    <option value="stack" selected>stack</option>
+                    <option value="overlap">overlap</option>
+                    <option value="disallow">disallow</option>
+                </select>
+            </label>
+            <label>Time Mode:
+                <select id="opt_timeMode" class="form-control input-sm">
+                    <option value="default" selected>07:00 - 21:00</option>
+                    <option value="full24">00:00 - 23:59</option>
+                    <option value="overnight">08:00 - 04:00 (overnight)</option>
+                    <option value="date">Date (2026-01-01 - 2026-01-07)</option>
+                </select>
+            </label>
+            <label style="font-weight: normal; cursor: pointer;">
+                <input type="checkbox" id="opt_tooltip" checked> Tooltip
+            </label>
         </div>
         <h3>Ajax</h3>
         <div style="padding: 0 0 12px;">
@@ -176,19 +213,29 @@ document.addEventListener(&#39;DOMContentLoaded&#39;, function () {
                     <td>add element class (default jq-schedule)</td>
                 </tr>
                 <tr>
+                    <td colspan="2">orientation</td>
+                    <td>String</td>
+                    <td>layout orientation ('horizontal' or 'vertical')</td>
+                </tr>
+                <tr>
                     <td colspan="2">startTime</td>
-                    <td>String(HH:ii)</td>
-                    <td>schedule start time</td>
+                    <td>String</td>
+                    <td>schedule start time (HH:ii or custom format)</td>
                 </tr>
                 <tr>
                     <td colspan="2">endTime</td>
-                    <td>String(HH:ii)</td>
-                    <td>schedule end time</td>
+                    <td>String</td>
+                    <td>schedule end time (HH:ii or custom format)</td>
                 </tr>
                 <tr>
                     <td colspan="2">widthTime</td>
                     <td>Integer</td>
                     <td>time line cell step in seconds</td>
+                </tr>
+                <tr>
+                    <td colspan="2">headerUnit</td>
+                    <td>Integer</td>
+                    <td>header grouping interval in seconds (default 3600; e.g. 86400 for dates)</td>
                 </tr>
                 <tr>
                     <td colspan="2">widthTimeX</td>
@@ -246,6 +293,16 @@ document.addEventListener(&#39;DOMContentLoaded&#39;, function () {
                     <td>enable draggable</td>
                 </tr>
                 <tr>
+                    <td colspan="2">dragAxis</td>
+                    <td>String</td>
+                    <td>restrict drag direction ('both', 'x', or 'y')</td>
+                </tr>
+                <tr>
+                    <td colspan="2">overlapMode</td>
+                    <td>String</td>
+                    <td>overlapping schedule behavior ('stack', 'overlap', or 'disallow')</td>
+                </tr>
+                <tr>
                     <td colspan="2">resizable</td>
                     <td>Boolean</td>
                     <td>enable resizable</td>
@@ -254,6 +311,21 @@ document.addEventListener(&#39;DOMContentLoaded&#39;, function () {
                     <td colspan="2">resizableLeft</td>
                     <td>Boolean</td>
                     <td>enable left handle resizable (default false)</td>
+                </tr>
+                <tr>
+                    <td colspan="2">applyDataAttributes</td>
+                    <td>Boolean</td>
+                    <td>apply primitive data keys as data-* attributes on .sc-bar</td>
+                </tr>
+                <tr>
+                    <td colspan="2">tooltip</td>
+                    <td>Boolean | Function</td>
+                    <td>show hover tooltip (true or (data) =&gt; string)</td>
+                </tr>
+                <tr>
+                    <td colspan="2">parseTime / formatTime</td>
+                    <td>Function</td>
+                    <td>custom time/date parser and formatter</td>
                 </tr>
                 <tr>
                     <td rowspan="4">rows</td>
@@ -305,6 +377,16 @@ document.addEventListener(&#39;DOMContentLoaded&#39;, function () {
                     <td colspan="2">onAppendSchedule</td>
                     <td>function</td>
                     <td>callback append schedule bar</td>
+                </tr>
+                <tr>
+                    <td colspan="2">onMouseEnter</td>
+                    <td>function</td>
+                    <td>callback mouse enter schedule bar</td>
+                </tr>
+                <tr>
+                    <td colspan="2">onMouseLeave</td>
+                    <td>function</td>
+                    <td>callback mouse leave schedule bar</td>
                 </tr>
             </table>
         </div>
@@ -399,87 +481,186 @@ document.addEventListener(&#39;DOMContentLoaded&#39;, function () {
 
             var isDraggable = true;
             var isResizable = true;
-            var sc = new TimeSchedule('#schedule', {
-                startTime: '07:00', // schedule start time(HH:ii)
-                endTime: '21:00',   // schedule end time(HH:ii)
-                widthTime: 60 * 10, // cell timestamp example 10 minutes
-                timeLineY: 60,      // height(px)
-                verticalScrollbar: 20, // scrollbar (px)
-                timeLineBorder: 2,  // border(top and bottom)
-                bundleMoveWidth: 6, // width to move all schedules to the right of the clicked time line cell
-                draggable: isDraggable,
-                resizable: isResizable,
-                resizableLeft: true,
-                rows: {
+            var orientationEl = document.getElementById('opt_orientation');
+            var dragAxisEl = document.getElementById('opt_dragAxis');
+            var overlapModeEl = document.getElementById('opt_overlapMode');
+            var timeModeEl = document.getElementById('opt_timeMode');
+            var tooltipEl = document.getElementById('opt_tooltip');
+            var sc = null;
+
+            function getSampleRows(timeMode) {
+                if (timeMode === 'date') {
+                    return {
+                        '0': {
+                            title: 'Design Team',
+                            subtitle: 'Sprint 1',
+                            dataset: { team: 'design' },
+                            schedule: [
+                                { start: '2026-01-01', end: '2026-01-03', text: 'Wireframes', data: { taskId: 101 } },
+                                { start: '2026-01-02', end: '2026-01-05', text: 'Prototype', class: 'example2', data: { taskId: 102 } }
+                            ]
+                        },
+                        '1': {
+                            title: 'Engineering',
+                            subtitle: 'Sprint 1',
+                            dataset: { team: 'eng' },
+                            schedule: [
+                                { start: '2026-01-04', end: '2026-01-06', text: 'Implementation', data: { taskId: 103 } }
+                            ]
+                        }
+                    };
+                }
+                if (timeMode === 'overnight') {
+                    return {
+                        '0': {
+                            title: 'Night Shift A',
+                            schedule: [
+                                { start: '22:00', end: '01:00', text: 'Batch Job', data: { shift: 'night' } },
+                                { start: '00:00', end: '03:00', text: 'Monitoring', class: 'example2', data: { shift: 'night' } }
+                            ]
+                        },
+                        '1': {
+                            title: 'Night Shift B',
+                            schedule: [
+                                { start: '09:00', end: '12:00', text: 'Handover', data: { shift: 'day' } }
+                            ]
+                        }
+                    };
+                }
+                return {
                     '0': {
                         title: 'Title Area1',
+                        dataset: { room: 'area-1' },
                         schedule: [
                             {
                                 start: '09:00',
                                 end: '12:00',
                                 text: 'Text Area',
-                                data: {}
+                                data: { eventId: 1 }
                             },
                             {
                                 start: '11:00',
                                 end: '14:00',
                                 text: 'Text Area',
-                                data: {}
+                                data: { eventId: 2 }
                             }
                         ]
                     },
                     '1': {
                         title: 'Title Area2',
+                        dataset: { room: 'area-2' },
                         schedule: [
                             {
                                 start: '16:00',
                                 end: '17:00',
                                 text: 'Text Area',
-                                data: {}
+                                data: { eventId: 3 }
                             }
                         ]
                     }
-                },
-                onChange: function (node, data) {
-                    addLog('onChange', data);
-                },
-                onInitRow: function (node, data) {
-                    addLog('onInitRow', data);
-                },
-                onClick: function (node, data) {
-                    addLog('onClick', data);
-                },
-                onAppendRow: function (node, data) {
-                    addLog('onAppendRow', data);
-                },
-                onAppendSchedule: function (node, data) {
-                    addLog('onAppendSchedule', data);
-                    if (data.data && data.data.class) {
-                        node.classList.add(data.data.class);
-                    }
-                    if (data.data && data.data.image) {
-                        var photo = document.createElement('div');
-                        photo.className = 'photo';
-                        var img = document.createElement('img');
-                        img.src = data.data.image;
-                        photo.appendChild(img);
-                        node.prepend(photo);
-                        node.classList.add('sc-bar-photo');
-                    }
-                },
-                onScheduleClick: function (node, time, timeline) {
-                    var start = time;
-                    var end = this.formatTime(this.calcStringTime(time) + 3600);
-                    this.addSchedule(timeline, {
-                        start: start,
-                        end: end,
-                        text: 'Insert Schedule',
-                        data: {
-                            class: 'sc-bar-insert'
+                };
+            }
+
+            function createSchedule() {
+                var orientation = orientationEl.value;
+                var dragAxis = dragAxisEl.value;
+                var overlapMode = overlapModeEl.value;
+                var timeMode = timeModeEl.value;
+                var enableTooltip = tooltipEl.checked;
+
+                var options = {
+                    orientation: orientation,
+                    startTime: '07:00',
+                    endTime: '21:00',
+                    widthTime: 60 * 10,
+                    widthTimeX: orientation === 'vertical' ? 12 : 25,
+                    timeLineY: orientation === 'vertical' ? 120 : 60,
+                    verticalScrollbar: 20,
+                    timeLineBorder: 2,
+                    bundleMoveWidth: 6,
+                    draggable: isDraggable,
+                    dragAxis: dragAxis,
+                    overlapMode: overlapMode,
+                    resizable: isResizable,
+                    resizableLeft: true,
+                    applyDataAttributes: true,
+                    tooltip: enableTooltip,
+                    rows: getSampleRows(timeMode),
+                    onChange: function (node, data) {
+                        addLog('onChange', data);
+                    },
+                    onInitRow: function (node, data) {
+                        addLog('onInitRow', data);
+                    },
+                    onClick: function (node, data) {
+                        addLog('onClick', data);
+                    },
+                    onAppendRow: function (node, data) {
+                        addLog('onAppendRow', data);
+                    },
+                    onAppendSchedule: function (node, data) {
+                        addLog('onAppendSchedule', data);
+                        if (data.data && data.data.class) {
+                            node.classList.add(data.data.class);
                         }
-                    });
-                    addLog('onScheduleClick', time + ' ' + timeline);
+                        if (data.data && data.data.image) {
+                            var photo = document.createElement('div');
+                            photo.className = 'photo';
+                            var img = document.createElement('img');
+                            img.src = data.data.image;
+                            photo.appendChild(img);
+                            node.prepend(photo);
+                            node.classList.add('sc-bar-photo');
+                        }
+                    },
+                    onScheduleClick: function (node, time, timeline) {
+                        var step = timeMode === 'date' ? 86400 : 3600;
+                        var start = time;
+                        var end = this.formatTime(this.calcStringTime(time) + step);
+                        this.addSchedule(timeline, {
+                            start: start,
+                            end: end,
+                            text: 'Insert Schedule',
+                            data: {
+                                class: 'sc-bar-insert'
+                            }
+                        });
+                        addLog('onScheduleClick', time + ' ' + timeline);
+                    }
+                };
+
+                if (timeMode === 'full24') {
+                    options.startTime = '00:00';
+                    options.endTime = '23:59';
+                } else if (timeMode === 'overnight') {
+                    options.startTime = '08:00';
+                    options.endTime = '04:00';
+                } else if (timeMode === 'date') {
+                    options.startTime = '2026-01-01';
+                    options.endTime = '2026-01-07';
+                    options.widthTime = 86400;
+                    options.headerUnit = 86400;
+                    options.widthTimeX = orientation === 'vertical' ? 48 : 110;
+                    options.parseTime = function (str) {
+                        return Math.floor(Date.parse(str + 'T00:00:00Z') / 1000);
+                    };
+                    options.formatTime = function (val) {
+                        return new Date(val * 1000).toISOString().slice(0, 10);
+                    };
                 }
+
+                sc = new TimeSchedule('#schedule', options);
+            }
+
+            createSchedule();
+
+            orientationEl.addEventListener('change', createSchedule);
+            overlapModeEl.addEventListener('change', createSchedule);
+            timeModeEl.addEventListener('change', createSchedule);
+            tooltipEl.addEventListener('change', createSchedule);
+            dragAxisEl.addEventListener('change', function () {
+                sc.setDragAxis(dragAxisEl.value);
+                addLog('setDragAxis', dragAxisEl.value);
             });
 
             document.getElementById('event_timelineData').addEventListener('click', function () {
@@ -487,6 +668,28 @@ document.addEventListener(&#39;DOMContentLoaded&#39;, function () {
             });
             document.getElementById('event_scheduleData').addEventListener('click', function () {
                 addLog('scheduleData', sc.scheduleData());
+            });
+            document.getElementById('event_removeLastSchedule').addEventListener('click', function () {
+                var list = sc.scheduleData();
+                if (list.length > 0) {
+                    var last = list[list.length - 1];
+                    sc.removeSchedule(last);
+                    addLog('removeSchedule', last);
+                }
+            });
+            document.getElementById('event_removeLastRow').addEventListener('click', function () {
+                var rows = sc.element.querySelectorAll('.sc-main .timeline');
+                if (rows.length > 0) {
+                    var key = rows[rows.length - 1].getAttribute('data-timeline-key');
+                    if (key !== null) {
+                        sc.removeRow(key);
+                        addLog('removeRow', key);
+                    }
+                }
+            });
+            document.getElementById('event_resize').addEventListener('click', function () {
+                sc.resize();
+                addLog('resize');
             });
             document.getElementById('event_resetData').addEventListener('click', function () {
                 sc.resetData();
