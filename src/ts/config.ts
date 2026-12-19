@@ -52,6 +52,9 @@ export const DEFAULT_OPTIONS: ResolvedOptions = {
     dataWidth: 160, // data column width
     verticalScrollbar: 0, // vertical scrollbar width
     bundleMoveWidth: 1, // width to move all schedules to the right of the clicked time cell
+    headerUnit: 3600,
+    parseTime: null,
+    formatTime: null,
     draggable: true,
     dragAxis: 'both',
     overlapMode: 'stack',

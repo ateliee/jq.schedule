@@ -83,6 +83,9 @@ export interface TimeScheduleOptions {
     dataWidth?: number;
     verticalScrollbar?: number;
     bundleMoveWidth?: number;
+    headerUnit?: number;
+    parseTime?: ((str: string) => number) | null;
+    formatTime?: ((val: number) => string) | null;
     draggable?: boolean;
     dragAxis?: DragAxis;
     overlapMode?: OverlapMode;
@@ -116,6 +119,9 @@ export interface ResolvedOptions {
     dataWidth: number;
     verticalScrollbar: number;
     bundleMoveWidth: number;
+    headerUnit: number;
+    parseTime: ((str: string) => number) | null;
+    formatTime: ((val: number) => string) | null;
     draggable: boolean;
     dragAxis: DragAxis;
     overlapMode: OverlapMode;

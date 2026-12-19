@@ -432,4 +432,32 @@ describe('TimeSchedule', () => {
 
         sc.destroy();
     });
+
+    it('supports custom date-based parseTime, formatTime, and headerUnit', () => {
+        const DAY = 86400;
+        const sc = new TimeSchedule(container, {
+            startTime: '2026-01-01',
+            endTime: '2026-01-04',
+            widthTime: DAY,
+            headerUnit: DAY,
+            widthTimeX: 80,
+            parseTime: (str) => Math.floor(Date.parse(`${str}T00:00:00Z`) / 1000),
+            formatTime: (val) => new Date(val * 1000).toISOString().slice(0, 10),
+            rows: {
+                '0': {
+                    title: 'Sprint 1',
+                    schedule: [{ start: '2026-01-02', end: '2026-01-03', text: 'Release' }]
+                }
+            }
+        });
+
+        const headers = Array.from(container.querySelectorAll('.sc-time')).map((el) => el.textContent);
+        expect(headers).toEqual(['2026-01-01', '2026-01-02', '2026-01-03']);
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        expect(bar.style.left).toBe('80px');
+        expect(bar.style.width).toBe('80px');
+        expect(bar.querySelector('.time')?.textContent).toBe('2026-01-02-2026-01-03');
+
+        sc.destroy();
+    });
 });

@@ -107,17 +107,17 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
-     * Convert time string (HH:mm) to seconds.
+     * Convert time string (HH:mm or custom format) to numeric value (seconds by default).
      */
     public calcStringTime(str: string): number {
-        return TimeSchedule.calcStringTime(str);
+        return this.setting.parseTime ? this.setting.parseTime(str) : TimeSchedule.calcStringTime(str);
     }
 
     /**
-     * Format seconds into time string (HH:mm).
+     * Format numeric value into time/date string.
      */
     public formatTime(val: number): string {
-        return TimeSchedule.formatTime(val);
+        return this.setting.formatTime ? this.setting.formatTime(val) : TimeSchedule.formatTime(val);
     }
 
     /**
@@ -427,7 +427,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
         let tableStartTime = this.calcStringTime(config.startTime);
         let tableEndTime = this.calcStringTime(config.endTime);
         tableStartTime -= tableStartTime % config.widthTime;
-        if (tableEndTime <= tableStartTime) {
+        if (!config.parseTime && tableEndTime <= tableStartTime) {
             tableEndTime += 24 * 3600;
         }
         const endRemainder = tableEndTime % config.widthTime;
@@ -496,15 +496,16 @@ export default class TimeSchedule implements TimeScheduleInstance {
         };
         this._mainBox.addEventListener('scroll', this._onScroll, { passive: true });
 
+        const headerUnit = config.headerUnit > 0 ? config.headerUnit : 3600;
         let beforeTime = -1;
         for (let t = tableStartTime; t < tableEndTime; t += config.widthTime) {
-            if (beforeTime < 0 || Math.floor(beforeTime / 3600) !== Math.floor(t / 3600)) {
+            if (beforeTime < 0 || Math.floor(beforeTime / headerUnit) !== Math.floor(t / headerUnit)) {
                 const timeEl = document.createElement('div');
                 timeEl.className = CLASS_NAMES.time;
                 timeEl.textContent = this.formatTime(t);
 
-                const nextHour = Math.ceil((t + config.widthTime) / 3600) * 3600;
-                const cn = Math.min(nextHour, tableEndTime) - t;
+                const nextUnit = (Math.floor(t / headerUnit) + 1) * headerUnit;
+                const cn = Math.min(nextUnit, tableEndTime) - t;
                 const cellNum = Math.floor(cn / config.widthTime);
                 timeEl.style.width = toPx(cellNum * config.widthTimeX);
                 this._headerScroll.appendChild(timeEl);
@@ -553,6 +554,9 @@ export default class TimeSchedule implements TimeScheduleInstance {
     private _normalizeScheduleTimes(startTime: number, endTime: number): { startTime: number; endTime: number } {
         let s = startTime;
         let e = endTime;
+        if (this.setting.parseTime) {
+            return { startTime: s, endTime: e };
+        }
         const { tableStartTime, tableEndTime } = this.saveData;
         if (tableEndTime > 24 * 3600 && s < tableStartTime) {
             s += 24 * 3600;
