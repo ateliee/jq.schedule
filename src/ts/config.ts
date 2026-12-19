@@ -52,6 +52,7 @@ export const DEFAULT_OPTIONS: ResolvedOptions = {
     verticalScrollbar: 0, // vertical scrollbar width
     bundleMoveWidth: 1, // width to move all schedules to the right of the clicked time cell
     draggable: true,
+    dragAxis: 'both',
     resizable: true,
     resizableLeft: false,
     applyDataAttributes: false,

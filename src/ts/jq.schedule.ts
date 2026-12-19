@@ -20,6 +20,7 @@ import {
 } from './lib';
 import type {
     BarMeta,
+    DragAxis,
     DragState,
     ResizeState,
     ResolvedOptions,
@@ -35,6 +36,7 @@ import type {
 } from './types';
 
 export type {
+    DragAxis,
     RowData,
     ScheduleBgData,
     ScheduleData,
@@ -362,6 +364,14 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 bars[i].classList.toggle(CLASS_NAMES.resizableDisabled, !next);
             }
         }
+        return this;
+    }
+
+    /**
+     * Set allowed drag movement axis ('both', 'x', or 'y').
+     */
+    public setDragAxis(axis: DragAxis): this {
+        this.setting.dragAxis = axis;
         return this;
     }
 
@@ -706,8 +716,10 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 return;
             }
 
-            const dx = (event.clientX - dragState.startClientX) + (this._mainBox.scrollLeft - dragState.initialScrollLeft);
-            const dy = (event.clientY - dragState.startClientY) + (this._mainBox.scrollTop - dragState.initialScrollTop);
+            const rawDx = (event.clientX - dragState.startClientX) + (this._mainBox.scrollLeft - dragState.initialScrollLeft);
+            const rawDy = (event.clientY - dragState.startClientY) + (this._mainBox.scrollTop - dragState.initialScrollTop);
+            const dx = this.setting.dragAxis === 'y' ? 0 : rawDx;
+            const dy = this.setting.dragAxis === 'x' ? 0 : rawDy;
 
             if (!dragState.isDragging) {
                 if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) {
@@ -775,7 +787,9 @@ export default class TimeSchedule implements TimeScheduleInstance {
             }
 
             const timelineEls = Array.from(this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline)));
-            const targetIndex = this._findTimelineIndexByY(timelineEls, event.clientY, state.startTimelineIndex);
+            const targetIndex = this.setting.dragAxis === 'x'
+                ? state.startTimelineIndex
+                : this._findTimelineIndexByY(timelineEls, event.clientY, state.startTimelineIndex);
 
             const oldTimelineIndex = state.startTimelineIndex;
             const targetTimelineEl = timelineEls[targetIndex];

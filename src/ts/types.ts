@@ -1,4 +1,5 @@
 export type TimelineKey = number | string;
+export type DragAxis = 'both' | 'x' | 'y';
 
 export interface TimeScheduleInstance {
     readonly element: HTMLElement;
@@ -15,6 +16,7 @@ export interface TimeScheduleInstance {
     setRows(data: Record<string, RowData>): this;
     setDraggable(enable: boolean): this;
     setResizable(enable: boolean): this;
+    setDragAxis(axis: DragAxis): this;
     destroy(): void;
     _addScheduleBgData(data: ScheduleBgData): void;
     _moveSchedules(timeline: TimelineKey, baseTimeLineCell: HTMLElement, moveWidth: number): void;
@@ -80,6 +82,7 @@ export interface TimeScheduleOptions {
     verticalScrollbar?: number;
     bundleMoveWidth?: number;
     draggable?: boolean;
+    dragAxis?: DragAxis;
     resizable?: boolean;
     resizableLeft?: boolean;
     applyDataAttributes?: boolean;
@@ -108,6 +111,7 @@ export interface ResolvedOptions {
     verticalScrollbar: number;
     bundleMoveWidth: number;
     draggable: boolean;
+    dragAxis: DragAxis;
     resizable: boolean;
     resizableLeft: boolean;
     applyDataAttributes: boolean;

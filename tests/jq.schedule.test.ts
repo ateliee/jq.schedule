@@ -298,4 +298,46 @@ describe('TimeSchedule', () => {
 
         sc.destroy();
     });
+
+    it('restricts drag movement when dragAxis is y', () => {
+        const sc = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '18:00',
+            widthTime: 600,
+            widthTimeX: 25,
+            dragAxis: 'y',
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [{ start: '09:00', end: '10:00', text: 'Task' }]
+                },
+                '1': {
+                    title: 'Row 1',
+                    schedule: []
+                }
+            }
+        });
+
+        const mainEl = container.querySelector('.sc-main') as HTMLElement;
+        const timelineEls = container.querySelectorAll('.sc-main .timeline');
+        mainEl.getBoundingClientRect = () => ({ top: 0, bottom: 100, left: 0, right: 500, width: 500, height: 100, x: 0, y: 0, toJSON: () => ({}) });
+        (timelineEls[0] as HTMLElement).getBoundingClientRect = () => ({ top: 0, bottom: 50, left: 0, right: 500, width: 500, height: 50, x: 0, y: 0, toJSON: () => ({}) });
+        (timelineEls[1] as HTMLElement).getBoundingClientRect = () => ({ top: 50, bottom: 100, left: 0, right: 500, width: 500, height: 50, x: 0, y: 50, toJSON: () => ({}) });
+
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        Object.defineProperty(bar, 'offsetLeft', { configurable: true, value: 150 });
+        Object.defineProperty(bar, 'offsetWidth', { configurable: true, value: 150 });
+        Object.defineProperty(bar, 'offsetTop', { configurable: true, value: 0 });
+        Object.defineProperty(bar, 'offsetHeight', { configurable: true, value: 50 });
+
+        dispatchPointer(bar, 'pointerdown', { clientX: 100, clientY: 10, pointerId: 1 });
+        dispatchPointer(window, 'pointermove', { clientX: 250, clientY: 60, pointerId: 1 });
+
+        expect(bar.style.left).toBe('150px');
+        expect(bar.style.top).toBe('50px');
+
+        dispatchPointer(window, 'pointerup', { clientX: 250, clientY: 60, pointerId: 1 });
+        expect(sc.scheduleData()[0].start).toBe('09:00');
+        sc.destroy();
+    });
 });
