@@ -140,4 +140,44 @@ describe('TimeSchedule', () => {
 
         sc.destroy();
     });
+
+    it('renders final slot for 00:00-23:59 and supports overnight ranges', () => {
+        const scFull = new TimeSchedule(container, {
+            startTime: '00:00',
+            endTime: '23:59',
+            widthTime: 600,
+            rows: {
+                '0': {
+                    title: '24h',
+                    schedule: [{ start: '23:50', end: '23:59', text: 'Late' }]
+                }
+            }
+        });
+
+        const cells = container.querySelectorAll('.tl');
+        expect(cells).toHaveLength(144);
+        expect((cells[143] as HTMLElement).dataset.time).toBe('23:50');
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        expect(bar.style.width).toBe('25px');
+        scFull.destroy();
+
+        const scOvernight = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '04:00',
+            widthTime: 3600,
+            widthTimeX: 20,
+            rows: {
+                '0': {
+                    title: 'Night shift',
+                    schedule: [{ start: '01:00', end: '03:00', text: 'Midnight work' }]
+                }
+            }
+        });
+
+        expect(container.querySelectorAll('.tl')).toHaveLength(20);
+        const overnightBar = container.querySelector('.sc-bar') as HTMLElement;
+        expect(overnightBar.style.left).toBe(`${17 * 20}px`);
+        expect(overnightBar.style.width).toBe(`${2 * 20}px`);
+        scOvernight.destroy();
+    });
 });

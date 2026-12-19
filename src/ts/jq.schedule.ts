@@ -188,11 +188,14 @@ export default class TimeSchedule implements TimeScheduleInstance {
     public addSchedule(timeline: TimelineKey, data: ScheduleInput): this {
         const start = data.start ?? this.formatTime(isNumber(data.startTime) ? data.startTime : 0);
         const end = data.end ?? this.formatTime(isNumber(data.endTime) ? data.endTime : 0);
+        const rawStartTime = isNumber(data.startTime) ? data.startTime : this.calcStringTime(start);
+        const rawEndTime = isNumber(data.endTime) ? data.endTime : this.calcStringTime(end);
+        const normalized = this._normalizeScheduleTimes(rawStartTime, rawEndTime);
         const d: ScheduleData = {
             start: start,
             end: end,
-            startTime: isNumber(data.startTime) ? data.startTime : this.calcStringTime(start),
-            endTime: isNumber(data.endTime) ? data.endTime : this.calcStringTime(end),
+            startTime: normalized.startTime,
+            endTime: normalized.endTime,
             text: data.text,
             timeline: timeline
         };
@@ -320,7 +323,13 @@ export default class TimeSchedule implements TimeScheduleInstance {
         let tableStartTime = this.calcStringTime(config.startTime);
         let tableEndTime = this.calcStringTime(config.endTime);
         tableStartTime -= tableStartTime % config.widthTime;
-        tableEndTime -= tableEndTime % config.widthTime;
+        if (tableEndTime <= tableStartTime) {
+            tableEndTime += 24 * 3600;
+        }
+        const endRemainder = tableEndTime % config.widthTime;
+        if (endRemainder !== 0) {
+            tableEndTime += config.widthTime - endRemainder;
+        }
 
         this.saveData.tableStartTime = tableStartTime;
         this.saveData.tableEndTime = tableEndTime;
@@ -418,6 +427,25 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
+     * Normalize schedule start/end times for overnight grids.
+     */
+    private _normalizeScheduleTimes(startTime: number, endTime: number): { startTime: number; endTime: number } {
+        let s = startTime;
+        let e = endTime;
+        const { tableStartTime, tableEndTime } = this.saveData;
+        if (tableEndTime > 24 * 3600 && s < tableStartTime) {
+            s += 24 * 3600;
+            if (e < tableStartTime) {
+                e += 24 * 3600;
+            }
+        }
+        if (e < s) {
+            e += 24 * 3600;
+        }
+        return { startTime: s, endTime: e };
+    }
+
+    /**
      * Get total timeline grid width in pixels.
      */
     private _getTotalWidth(): number {
@@ -473,7 +501,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
         }
 
         const st = Math.ceil((data.startTime - saveData.tableStartTime) / setting.widthTime);
-        const et = Math.floor((data.endTime - saveData.tableStartTime) / setting.widthTime);
+        const et = Math.ceil((data.endTime - saveData.tableStartTime) / setting.widthTime);
         const bar = document.createElement('div');
         bar.className = CLASS_NAMES.bgBar;
         const textSpan = document.createElement('span');
@@ -506,7 +534,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
         const saveData = this.saveData;
 
         const st = Math.ceil((data.startTime - saveData.tableStartTime) / setting.widthTime);
-        const et = Math.floor((data.endTime - saveData.tableStartTime) / setting.widthTime);
+        const et = Math.ceil((data.endTime - saveData.tableStartTime) / setting.widthTime);
 
         const bar = document.createElement('div');
         bar.className = CLASS_NAMES.bar;
@@ -980,11 +1008,15 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 const s = bdata.start ?? this.formatTime(isNumber(bdata.startTime) ? bdata.startTime : 0);
                 const e = bdata.end ?? this.formatTime(isNumber(bdata.endTime) ? bdata.endTime : 0);
 
+                const rawStart = isNumber(bdata.startTime) ? bdata.startTime : this.calcStringTime(s);
+                const rawEnd = isNumber(bdata.endTime) ? bdata.endTime : this.calcStringTime(e);
+                const normalized = this._normalizeScheduleTimes(rawStart, rawEnd);
+
                 const data: ScheduleData = {
                     start: s,
                     end: e,
-                    startTime: isNumber(bdata.startTime) ? bdata.startTime : this.calcStringTime(s),
-                    endTime: isNumber(bdata.endTime) ? bdata.endTime : this.calcStringTime(e),
+                    startTime: normalized.startTime,
+                    endTime: normalized.endTime,
                     timeline: timeline,
                     data: bdata.data ? bdata.data : {}
                 };
