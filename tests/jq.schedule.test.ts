@@ -460,4 +460,42 @@ describe('TimeSchedule', () => {
 
         sc.destroy();
     });
+
+    it('supports vertical orientation with rows as columns and time along y-axis', () => {
+        const sc = new TimeSchedule(container, {
+            orientation: 'vertical',
+            startTime: '08:00',
+            endTime: '12:00',
+            widthTime: 3600,
+            widthTimeX: 30,
+            timeLineY: 120,
+            rows: {
+                roomA: {
+                    title: 'Room A',
+                    schedule: [{ start: '09:00', end: '11:00', text: 'Workshop' }]
+                },
+                roomB: {
+                    title: 'Room B',
+                    schedule: []
+                }
+            }
+        });
+
+        expect(container.classList.contains('is-vertical')).toBe(true);
+        const headerCols = container.querySelectorAll<HTMLElement>('.sc-header-scroll .timeline');
+        expect(headerCols).toHaveLength(2);
+        expect(headerCols[0].textContent).toContain('Room A');
+
+        const timeLabels = container.querySelectorAll<HTMLElement>('.sc-data-scroll .sc-time');
+        expect(timeLabels).toHaveLength(4);
+        expect(timeLabels[0].style.height).toBe('30px');
+
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        expect(bar.style.top).toBe('30px');
+        expect(bar.style.height).toBe('60px');
+        expect(bar.style.width).toBe('120px');
+
+        sc.destroy();
+        expect(container.classList.contains('is-vertical')).toBe(false);
+    });
 });

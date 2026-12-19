@@ -1,6 +1,7 @@
 export type TimelineKey = number | string;
 export type DragAxis = 'both' | 'x' | 'y';
 export type OverlapMode = 'stack' | 'overlap' | 'disallow';
+export type ScheduleOrientation = 'horizontal' | 'vertical';
 
 export interface TimeScheduleInstance {
     readonly element: HTMLElement;
@@ -69,6 +70,7 @@ export interface TimelineRowData extends Omit<RowData, 'schedule'> {
 
 export interface TimeScheduleOptions {
     className?: string;
+    orientation?: ScheduleOrientation;
     rows?: Record<string, RowData>;
     startTime?: string;
     endTime?: string;
@@ -105,6 +107,7 @@ export interface TimeScheduleOptions {
 
 export interface ResolvedOptions {
     className: string;
+    orientation: ScheduleOrientation;
     rows: Record<string, RowData>;
     startTime: string;
     endTime: string;

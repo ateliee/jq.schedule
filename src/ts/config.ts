@@ -28,6 +28,7 @@ export const CLASS_NAMES = {
     barResizeE: 'sc-bar-resize-e',
     barResizeW: 'sc-bar-resize-w',
     tooltip: 'sc-tooltip',
+    vertical: 'is-vertical',
     draggableDisabled: 'is-draggable-disabled',
     resizableDisabled: 'is-resizable-disabled'
 } as const;
@@ -38,6 +39,7 @@ export const DRAG_THRESHOLD = 4;
 
 export const DEFAULT_OPTIONS: ResolvedOptions = {
     className: CLASS_NAMES.root,
+    orientation: 'horizontal',
     rows: {},
     startTime: '07:00',
     endTime: '19:30',
