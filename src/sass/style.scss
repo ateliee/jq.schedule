@@ -303,6 +303,20 @@ $schedule-scrollbar-track: #f1f5f9;
       }
     }
   }
+
+  .sc-tooltip {
+    position: absolute;
+    z-index: 30;
+    pointer-events: none;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #fff;
+    background-color: rgb(15 23 42 / 90%);
+    box-shadow: 0 4px 12px rgb(15 23 42 / 20%);
+    white-space: nowrap;
+  }
 }
 
 @supports not (scrollbar-color: auto) {

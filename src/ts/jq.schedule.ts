@@ -67,6 +67,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
     private _mainBox!: HTMLDivElement;
     private _mainScroll!: HTMLDivElement;
     private _main!: HTMLDivElement;
+    private _tooltipEl: HTMLDivElement | null = null;
     private _onScroll: (() => void) | null = null;
     private _onResize: (() => void) | null = null;
 
@@ -395,6 +396,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
             this._resizeObserver.disconnect();
             this._resizeObserver = null;
         }
+        this._tooltipEl = null;
         removeClasses(this.element, this.setting.className);
         this.element.replaceChildren();
         this.saveData = {
@@ -868,6 +870,29 @@ export default class TimeSchedule implements TimeScheduleInstance {
             event.preventDefault();
         });
 
+        bar.addEventListener('mouseenter', (event: MouseEvent) => {
+            const meta = this._barMeta.get(bar);
+            const scheduleItem = meta ? meta.item : null;
+            if (!scheduleItem) {
+                return;
+            }
+            if (this.setting.tooltip) {
+                this._showTooltip(bar, scheduleItem);
+            }
+            if (this.setting.onMouseEnter) {
+                this.setting.onMouseEnter.call(this, bar, scheduleItem, event);
+            }
+        });
+
+        bar.addEventListener('mouseleave', (event: MouseEvent) => {
+            this._hideTooltip();
+            const meta = this._barMeta.get(bar);
+            const scheduleItem = meta ? meta.item : null;
+            if (scheduleItem && this.setting.onMouseLeave) {
+                this.setting.onMouseLeave.call(this, bar, scheduleItem, event);
+            }
+        });
+
         bar.addEventListener('pointerdown', (event: PointerEvent) => {
             if (event.button !== 0) {
                 return;
@@ -1070,6 +1095,37 @@ export default class TimeSchedule implements TimeScheduleInstance {
             window.addEventListener('pointerup', onResizeEnd);
             window.addEventListener('pointercancel', onResizeCancel);
         });
+    }
+
+    /**
+     * Show floating tooltip near a schedule bar.
+     */
+    private _showTooltip(bar: HTMLElement, data: ScheduleData): void {
+        if (!this._tooltipEl) {
+            this._tooltipEl = document.createElement('div');
+            this._tooltipEl.className = CLASS_NAMES.tooltip;
+            this.element.style.position = this.element.style.position || 'relative';
+            this.element.appendChild(this._tooltipEl);
+        }
+        const text = typeof this.setting.tooltip === 'function'
+            ? this.setting.tooltip(data)
+            : `${data.start}-${data.end}${data.text ? ` ${data.text}` : ''}`;
+        this._tooltipEl.textContent = text;
+        this._tooltipEl.style.display = 'block';
+
+        const rootRect = this.element.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        this._tooltipEl.style.left = toPx(Math.max(0, barRect.left - rootRect.left));
+        this._tooltipEl.style.top = toPx(Math.max(0, barRect.top - rootRect.top - this._tooltipEl.offsetHeight - 6));
+    }
+
+    /**
+     * Hide floating tooltip.
+     */
+    private _hideTooltip(): void {
+        if (this._tooltipEl) {
+            this._tooltipEl.style.display = 'none';
+        }
     }
 
     /**

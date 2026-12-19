@@ -88,12 +88,15 @@ export interface TimeScheduleOptions {
     resizable?: boolean;
     resizableLeft?: boolean;
     applyDataAttributes?: boolean;
+    tooltip?: boolean | ((data: ScheduleData) => string);
     onInitRow?: ((this: TimeScheduleInstance, node: HTMLElement, data: RowData) => void) | null;
     onChange?: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onClick?: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onAppendRow?: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onAppendSchedule?: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onScheduleClick?: ((this: TimeScheduleInstance, node: HTMLElement, time: string, timeline: TimelineKey, row: RowData) => void) | null;
+    onMouseEnter?: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData, event: MouseEvent) => void) | null;
+    onMouseLeave?: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData, event: MouseEvent) => void) | null;
 }
 
 export interface ResolvedOptions {
@@ -118,12 +121,15 @@ export interface ResolvedOptions {
     resizable: boolean;
     resizableLeft: boolean;
     applyDataAttributes: boolean;
+    tooltip: boolean | ((data: ScheduleData) => string);
     onInitRow: ((this: TimeScheduleInstance, node: HTMLElement, data: RowData) => void) | null;
     onChange: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onClick: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onAppendRow: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onAppendSchedule: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onScheduleClick: ((this: TimeScheduleInstance, node: HTMLElement, time: string, timeline: TimelineKey, row: RowData) => void) | null;
+    onMouseEnter: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData, event: MouseEvent) => void) | null;
+    onMouseLeave: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData, event: MouseEvent) => void) | null;
 }
 
 export interface SaveData {

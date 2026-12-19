@@ -384,4 +384,35 @@ describe('TimeSchedule', () => {
         expect(scDisallow.scheduleData()).toHaveLength(2);
         scDisallow.destroy();
     });
+
+    it('invokes hover callbacks and renders tooltip on mouseenter/mouseleave', () => {
+        const onMouseEnter = vi.fn();
+        const onMouseLeave = vi.fn();
+        const sc = new TimeSchedule(container, {
+            tooltip: (data) => `Custom: ${data.text}`,
+            onMouseEnter,
+            onMouseLeave,
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [{ start: '09:00', end: '10:00', text: 'Meeting' }]
+                }
+            }
+        });
+
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        bar.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+
+        expect(onMouseEnter).toHaveBeenCalledTimes(1);
+        const tooltip = container.querySelector('.sc-tooltip') as HTMLElement;
+        expect(tooltip).not.toBeNull();
+        expect(tooltip.textContent).toBe('Custom: Meeting');
+        expect(tooltip.style.display).toBe('block');
+
+        bar.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+        expect(onMouseLeave).toHaveBeenCalledTimes(1);
+        expect(tooltip.style.display).toBe('none');
+
+        sc.destroy();
+    });
 });
