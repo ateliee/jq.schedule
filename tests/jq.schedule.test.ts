@@ -228,4 +228,41 @@ describe('TimeSchedule', () => {
         dispatchPointer(window, 'pointerup', { clientX: 100, clientY: 10, pointerId: 1 });
         sc.destroy();
     });
+
+    it('removes individual schedules and rows cleanly', () => {
+        const sc = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '18:00',
+            rows: {
+                roomA: {
+                    title: 'Room A',
+                    schedule: [
+                        { start: '09:00', end: '11:00', text: 'First' },
+                        { start: '10:00', end: '12:00', text: 'Second' }
+                    ]
+                },
+                roomB: {
+                    title: 'Room B',
+                    schedule: [{ start: '13:00', end: '14:00', text: 'Third' }]
+                }
+            }
+        });
+
+        expect(sc.scheduleData()).toHaveLength(3);
+        const firstBar = container.querySelector('.sc-bar') as HTMLElement;
+        expect(sc.removeSchedule(firstBar)).toBe(true);
+        expect(sc.scheduleData()).toHaveLength(2);
+        expect(container.querySelectorAll('.sc-bar')).toHaveLength(2);
+        expect(sc.removeSchedule(firstBar)).toBe(false);
+
+        const remainingItem = sc.scheduleData()[1];
+        expect(sc.removeSchedule(remainingItem)).toBe(true);
+        expect(sc.scheduleData()).toHaveLength(1);
+
+        expect(sc.removeRow('roomA')).toBe(true);
+        expect(sc.timelineData()).toHaveLength(1);
+        expect(sc.removeRow('nonexistent')).toBe(false);
+
+        sc.destroy();
+    });
 });

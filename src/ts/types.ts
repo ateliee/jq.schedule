@@ -8,7 +8,9 @@ export interface TimeScheduleInstance {
     timelineData(): TimelineRowData[];
     resetData(): this;
     addSchedule(timeline: TimelineKey, data: ScheduleInput): this;
+    removeSchedule(target: HTMLElement | ScheduleData | number): boolean;
     addRow(timeline: TimelineKey, data: RowData): this;
+    removeRow(timeline: TimelineKey): boolean;
     resetRowData(): this;
     setRows(data: Record<string, RowData>): this;
     setDraggable(enable: boolean): this;
@@ -120,7 +122,7 @@ export interface SaveData {
 }
 
 export interface BarMeta {
-    key: number;
+    item: ScheduleData;
 }
 
 export interface DragState {

@@ -214,11 +214,87 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
+     * Remove a schedule bar by element, ScheduleData reference, or index.
+     */
+    public removeSchedule(target: HTMLElement | ScheduleData | number): boolean {
+        let item: ScheduleData | undefined;
+        let barEl: HTMLElement | null = null;
+
+        if (target instanceof HTMLElement) {
+            const meta = this._barMeta.get(target);
+            if (!meta) {
+                return false;
+            }
+            item = meta.item;
+            barEl = target;
+        } else {
+            item = isNumber(target) ? this.saveData.schedule[target] : target;
+            if (!item) {
+                return false;
+            }
+            const bars = this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.bar));
+            for (let i = 0; i < bars.length; i++) {
+                if (this._barMeta.get(bars[i])?.item === item) {
+                    barEl = bars[i];
+                    break;
+                }
+            }
+        }
+
+        const idx = this.saveData.schedule.indexOf(item);
+        if (idx === -1) {
+            return false;
+        }
+
+        this.saveData.schedule.splice(idx, 1);
+        if (barEl) {
+            this._barMeta.delete(barEl);
+            barEl.remove();
+        }
+
+        const timelineIndex = this._resolveTimelineIndex(item.timeline);
+        if (timelineIndex >= 0) {
+            this._resetBarPosition(timelineIndex);
+        }
+        return true;
+    }
+
+    /**
      * Add a timeline row.
      */
     public addRow(timeline: TimelineKey, data: RowData): this {
         this._addRow(timeline, data);
         return this;
+    }
+
+    /**
+     * Remove a timeline row and all schedules belonging to it.
+     */
+    public removeRow(timeline: TimelineKey): boolean {
+        const timelineIndex = this._resolveTimelineIndex(timeline);
+        if (timelineIndex < 0) {
+            return false;
+        }
+
+        const actualKey = this._timelineOrder[timelineIndex];
+        const keyStr = String(actualKey);
+
+        this.saveData.schedule = this.saveData.schedule.filter((item) => String(item.timeline) !== keyStr);
+        delete this.saveData.timeline[keyStr];
+        this._timelineOrder.splice(timelineIndex, 1);
+
+        const dataRows = this._dataScroll.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
+        const mainRows = this._main.querySelectorAll<HTMLElement>(classSelector(CLASS_NAMES.timeline));
+        if (dataRows[timelineIndex]) {
+            dataRows[timelineIndex].remove();
+        }
+        if (mainRows[timelineIndex]) {
+            mainRows[timelineIndex].remove();
+        }
+        this._data.style.height = '';
+        this._data.style.height = toPx(this._mainBox.offsetHeight);
+
+        return true;
     }
 
     /**
@@ -591,7 +667,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
 
         saveData.schedule.push(data);
         const key = saveData.schedule.length - 1;
-        this._barMeta.set(bar, { key: key });
+        this._barMeta.set(bar, { item: data });
 
         if (setting.onAppendSchedule) {
             setting.onAppendSchedule.call(this, bar, data);
@@ -640,7 +716,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
             bar.style.top = toPx(clampedTop);
 
             const meta = this._barMeta.get(bar);
-            const scheduleItem = meta ? this.saveData.schedule[meta.key] : null;
+            const scheduleItem = meta ? meta.item : null;
             if (scheduleItem) {
                 this._rewriteBarText(bar, scheduleItem, clampedLeft);
             }
@@ -670,8 +746,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
             bar.classList.remove(CLASS_NAMES.barDragging);
 
             const meta = this._barMeta.get(bar);
-            const scKey = meta ? meta.key : -1;
-            const scheduleItem = this.saveData.schedule[scKey];
+            const scheduleItem = meta ? meta.item : null;
 
             if (!state.isDragging) {
                 if (!cancelled && this.setting.onClick && scheduleItem) {
@@ -859,7 +934,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
             bar.classList.remove(CLASS_NAMES.barResizing);
 
             const meta = this._barMeta.get(bar);
-            const scheduleItem = meta ? this.saveData.schedule[meta.key] : null;
+            const scheduleItem = meta ? meta.item : null;
 
             if (cancelled) {
                 bar.style.left = toPx(state.initialLeft);
@@ -1042,7 +1117,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
             for (let i = 0; i < bars.length; i++) {
                 const meta = this._barMeta.get(bars[i]);
                 if (meta) {
-                    setting.onAppendRow.call(this, bars[i], saveData.schedule[meta.key]);
+                    setting.onAppendRow.call(this, bars[i], meta.item);
                 }
             }
         }
@@ -1191,7 +1266,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 bar.style.left = toPx(clamp(v1, 0, v2));
 
                 const meta = this._barMeta.get(bar);
-                const scheduleItem = meta ? saveData.schedule[meta.key] : null;
+                const scheduleItem = meta ? meta.item : null;
                 if (scheduleItem) {
                     const start = saveData.tableStartTime + (Math.round(bar.offsetLeft / setting.widthTimeX) * setting.widthTime);
                     const end = start + (scheduleItem.endTime - scheduleItem.startTime);
