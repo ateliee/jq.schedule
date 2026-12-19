@@ -54,6 +54,7 @@ export const DEFAULT_OPTIONS: ResolvedOptions = {
     draggable: true,
     resizable: true,
     resizableLeft: false,
+    applyDataAttributes: false,
     // callbacks
     onInitRow: null,
     onChange: null,

@@ -114,3 +114,26 @@ export function formatTime(val: number): string {
     const i = '' + Math.floor(i1 / 600) + Math.floor((i1 / 60) % 10);
     return h + ':' + i;
 }
+
+/**
+ * Apply primitive key-value pairs as HTML data-* attributes on an element.
+ */
+export function applyDataset(element: HTMLElement, attrs?: Record<string, unknown>): void {
+    if (!attrs) {
+        return;
+    }
+    for (const [key, value] of Object.entries(attrs)) {
+        if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+            continue;
+        }
+        const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '-');
+        if (!safeKey) {
+            continue;
+        }
+        if (safeKey.includes('-') || safeKey.includes('_')) {
+            element.setAttribute(`data-${safeKey.toLowerCase()}`, String(value));
+        } else {
+            element.dataset[safeKey] = String(value);
+        }
+    }
+}

@@ -28,6 +28,7 @@ export interface ScheduleInput {
     text?: string;
     class?: string;
     data?: Record<string, unknown>;
+    dataset?: Record<string, string | number | boolean>;
 }
 
 export interface ScheduleData {
@@ -39,6 +40,7 @@ export interface ScheduleData {
     class?: string;
     timeline?: TimelineKey;
     data?: Record<string, unknown>;
+    dataset?: Record<string, string | number | boolean>;
 }
 
 export interface ScheduleBgData {
@@ -53,6 +55,7 @@ export interface RowData {
     title?: string;
     subtitle?: string;
     class?: string;
+    dataset?: Record<string, string | number | boolean>;
     schedule?: ScheduleInput[];
 }
 
@@ -79,6 +82,7 @@ export interface TimeScheduleOptions {
     draggable?: boolean;
     resizable?: boolean;
     resizableLeft?: boolean;
+    applyDataAttributes?: boolean;
     onInitRow?: ((this: TimeScheduleInstance, node: HTMLElement, data: RowData) => void) | null;
     onChange?: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onClick?: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
@@ -106,6 +110,7 @@ export interface ResolvedOptions {
     draggable: boolean;
     resizable: boolean;
     resizableLeft: boolean;
+    applyDataAttributes: boolean;
     onInitRow: ((this: TimeScheduleInstance, node: HTMLElement, data: RowData) => void) | null;
     onChange: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;
     onClick: ((this: TimeScheduleInstance, node: HTMLElement, data: ScheduleData) => void) | null;

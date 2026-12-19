@@ -265,4 +265,37 @@ describe('TimeSchedule', () => {
 
         sc.destroy();
     });
+
+    it('applies data-* attributes to rows and schedule bars', () => {
+        const sc = new TimeSchedule(container, {
+            applyDataAttributes: true,
+            rows: {
+                '0': {
+                    title: 'Room 0',
+                    dataset: { roomId: 'r-0' },
+                    schedule: [
+                        {
+                            start: '09:00',
+                            end: '10:00',
+                            text: 'Task',
+                            data: { eventId: 42, nested: { skip: true } },
+                            dataset: { status: 'confirmed' }
+                        }
+                    ]
+                }
+            }
+        });
+
+        const dataRow = container.querySelector('.sc-data .timeline') as HTMLElement;
+        const mainRow = container.querySelector('.sc-main .timeline') as HTMLElement;
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+
+        expect(dataRow.dataset.roomId).toBe('r-0');
+        expect(mainRow.dataset.roomId).toBe('r-0');
+        expect(bar.dataset.eventId).toBe('42');
+        expect(bar.dataset.status).toBe('confirmed');
+        expect(bar.dataset.nested).toBeUndefined();
+
+        sc.destroy();
+    });
 });

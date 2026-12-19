@@ -5,6 +5,7 @@ import {
 } from './config';
 import {
     addClasses,
+    applyDataset,
     calcStringTime,
     clamp,
     classSelector,
@@ -201,6 +202,9 @@ export default class TimeSchedule implements TimeScheduleInstance {
         };
         if (data.data) {
             d.data = data.data;
+        }
+        if (data.dataset) {
+            d.dataset = data.dataset;
         }
         if (data.class) {
             d.class = data.class;
@@ -652,6 +656,12 @@ export default class TimeSchedule implements TimeScheduleInstance {
         if (data.class) {
             addClasses(bar, data.class);
         }
+        if (setting.applyDataAttributes && data.data) {
+            applyDataset(bar, data.data);
+        }
+        if (data.dataset) {
+            applyDataset(bar, data.dataset);
+        }
         if (!setting.draggable) {
             bar.classList.add(CLASS_NAMES.draggableDisabled);
         }
@@ -1081,6 +1091,10 @@ export default class TimeSchedule implements TimeScheduleInstance {
             addClasses(dataRow, row.class);
             addClasses(timelineRow, row.class);
         }
+        if (row.dataset) {
+            applyDataset(dataRow, row.dataset);
+            applyDataset(timelineRow, row.dataset);
+        }
 
         if (row.schedule) {
             for (let i = 0; i < row.schedule.length; i++) {
@@ -1105,6 +1119,9 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 }
                 if (bdata.class) {
                     data.class = bdata.class;
+                }
+                if (bdata.dataset) {
+                    data.dataset = bdata.dataset;
                 }
                 this._addScheduleData(id, data);
             }
