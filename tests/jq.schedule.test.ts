@@ -1,6 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TimeSchedule from '../src/ts/jq.schedule';
 
+function dispatchPointer(
+    target: EventTarget,
+    type: string,
+    props: { clientX?: number; clientY?: number; pointerId?: number; button?: number } = {}
+): void {
+    const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: props.clientX ?? 0,
+        clientY: props.clientY ?? 0,
+        button: props.button ?? 0
+    }) as MouseEvent & { pointerId: number };
+    Object.defineProperty(event, 'pointerId', { value: props.pointerId ?? 1 });
+    target.dispatchEvent(event);
+}
+
 describe('TimeSchedule', () => {
     let container: HTMLDivElement;
 
@@ -179,5 +195,37 @@ describe('TimeSchedule', () => {
         expect(overnightBar.style.left).toBe(`${17 * 20}px`);
         expect(overnightBar.style.width).toBe(`${2 * 20}px`);
         scOvernight.destroy();
+    });
+
+    it('accounts for container scroll changes during drag', () => {
+        const sc = new TimeSchedule(container, {
+            startTime: '08:00',
+            endTime: '18:00',
+            widthTime: 600,
+            widthTimeX: 25,
+            rows: {
+                '0': {
+                    title: 'Row 0',
+                    schedule: [{ start: '09:00', end: '10:00', text: 'Task' }]
+                }
+            }
+        });
+
+        const mainBox = container.querySelector('.sc-main-box') as HTMLElement;
+        const bar = container.querySelector('.sc-bar') as HTMLElement;
+        Object.defineProperty(bar, 'offsetLeft', { configurable: true, value: 150 });
+        Object.defineProperty(bar, 'offsetWidth', { configurable: true, value: 150 });
+        Object.defineProperty(bar, 'offsetTop', { configurable: true, value: 0 });
+        Object.defineProperty(bar, 'offsetHeight', { configurable: true, value: 50 });
+
+        mainBox.scrollLeft = 20;
+        dispatchPointer(bar, 'pointerdown', { clientX: 100, clientY: 10, pointerId: 1 });
+        mainBox.scrollLeft = 70;
+        dispatchPointer(window, 'pointermove', { clientX: 100, clientY: 10, pointerId: 1 });
+
+        expect(bar.style.left).toBe('200px');
+
+        dispatchPointer(window, 'pointerup', { clientX: 100, clientY: 10, pointerId: 1 });
+        sc.destroy();
     });
 });

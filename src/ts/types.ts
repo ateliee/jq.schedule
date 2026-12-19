@@ -129,6 +129,8 @@ export interface DragState {
     startClientY: number;
     initialLeft: number;
     initialTop: number;
+    initialScrollLeft: number;
+    initialScrollTop: number;
     maxLeft: number;
     minTop: number;
     maxTop: number;
@@ -142,5 +144,6 @@ export interface ResizeState {
     startClientX: number;
     initialLeft: number;
     initialWidth: number;
+    initialScrollLeft: number;
     totalWidth: number;
 }

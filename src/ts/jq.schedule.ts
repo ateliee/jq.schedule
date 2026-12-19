@@ -620,8 +620,8 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 return;
             }
 
-            const dx = event.clientX - dragState.startClientX;
-            const dy = event.clientY - dragState.startClientY;
+            const dx = (event.clientX - dragState.startClientX) + (this._mainBox.scrollLeft - dragState.initialScrollLeft);
+            const dy = (event.clientY - dragState.startClientY) + (this._mainBox.scrollTop - dragState.initialScrollTop);
 
             if (!dragState.isDragging) {
                 if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) {
@@ -750,6 +750,8 @@ export default class TimeSchedule implements TimeScheduleInstance {
                     startClientY: event.clientY,
                     initialLeft: 0,
                     initialTop: 0,
+                    initialScrollLeft: 0,
+                    initialScrollTop: 0,
                     maxLeft: 0,
                     minTop: 0,
                     maxTop: 0,
@@ -774,6 +776,8 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 startClientY: event.clientY,
                 initialLeft: bar.offsetLeft,
                 initialTop: bar.offsetTop,
+                initialScrollLeft: this._mainBox.scrollLeft,
+                initialScrollTop: this._mainBox.scrollTop,
                 maxLeft: Math.max(0, this._getTotalWidth() - bar.offsetWidth),
                 minTop: startTimelineRect ? (mainRect.top - startTimelineRect.top) : 0,
                 maxTop: startTimelineRect ? (mainRect.bottom - startTimelineRect.top - bar.offsetHeight) : 0,
@@ -811,7 +815,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
 
             const step = this.setting.widthTimeX;
             const minWidth = step;
-            const dx = event.clientX - resizeState.startClientX;
+            const dx = (event.clientX - resizeState.startClientX) + (this._mainBox.scrollLeft - resizeState.initialScrollLeft);
 
             if (direction === 'e') {
                 const maxWidth = Math.max(minWidth, resizeState.totalWidth - resizeState.initialLeft);
@@ -907,6 +911,7 @@ export default class TimeSchedule implements TimeScheduleInstance {
                 startClientX: event.clientX,
                 initialLeft: bar.offsetLeft,
                 initialWidth: bar.offsetWidth,
+                initialScrollLeft: this._mainBox.scrollLeft,
                 totalWidth: this._getTotalWidth()
             };
 
