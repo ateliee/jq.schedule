@@ -18,6 +18,7 @@ export interface TimeScheduleInstance {
     setDraggable(enable: boolean): this;
     setResizable(enable: boolean): this;
     setDragAxis(axis: DragAxis): this;
+    resize(): this;
     destroy(): void;
     _addScheduleBgData(data: ScheduleBgData): void;
     _moveSchedules(timeline: TimelineKey, baseTimeLineCell: HTMLElement, moveWidth: number): void;

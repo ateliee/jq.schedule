@@ -415,4 +415,21 @@ describe('TimeSchedule', () => {
 
         sc.destroy();
     });
+
+    it('recalculates widths via resize() when revealed from a hidden modal', () => {
+        Object.defineProperty(container, 'clientWidth', { configurable: true, value: 0 });
+        const sc = new TimeSchedule(container, {
+            dataWidth: 160,
+            rows: { '0': { title: 'Row 0', schedule: [] } }
+        });
+
+        const mainBox = container.querySelector('.sc-main-box') as HTMLElement;
+        expect(mainBox.style.width).toBe('0px');
+
+        Object.defineProperty(container, 'clientWidth', { configurable: true, value: 800 });
+        sc.resize();
+        expect(mainBox.style.width).toBe('640px');
+
+        sc.destroy();
+    });
 });

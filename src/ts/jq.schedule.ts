@@ -381,6 +381,14 @@ export default class TimeSchedule implements TimeScheduleInstance {
     }
 
     /**
+     * Recalculate schedule layout dimensions (useful when revealed inside modals/tabs).
+     */
+    public resize(): this {
+        this._resizeWindow();
+        return this;
+    }
+
+    /**
      * Destroy the instance, removing listeners and generated DOM nodes.
      */
     public destroy(): void {
