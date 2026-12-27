@@ -3,4 +3,5 @@
 node_modules
 logs
 tmp
+coverage
 !.gitkeep
