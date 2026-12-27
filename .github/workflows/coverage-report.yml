@@ -1,0 +1,131 @@
+name: Coverage Report
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, reopened, synchronize ]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: coverage-report-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 #7.0.0
+        with:
+          fetch-depth: 0
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e #6.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests with coverage
+        run: npx vitest run --coverage
+
+      - name: Generate PR diff
+        run: |
+          mkdir -p tmp
+          git diff --unified=0 "origin/${{ github.base_ref }}...HEAD" > tmp/pr.diff
+
+      - name: Collect base branch coverage (if supported)
+        run: |
+          mkdir -p tmp/base-coverage
+          git worktree add --detach ../base-repo "origin/${{ github.base_ref }}"
+          if node -e "const pkg = require('../base-repo/package.json'); process.exit(pkg.devDependencies?.['@vitest/coverage-v8'] ? 0 : 1)"; then
+            (cd ../base-repo && npm ci && npx vitest run --coverage) || true
+            if [ -f ../base-repo/coverage/coverage-summary.json ]; then
+              cp ../base-repo/coverage/coverage-summary.json tmp/base-coverage/coverage-summary.json
+            fi
+          else
+            echo "Base branch does not have @vitest/coverage-v8; skipping base comparison."
+          fi
+          git worktree remove --force ../base-repo
+
+      - name: Comment coverage report on PR
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 #9.0.0
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const { pathToFileURL } = require('node:url');
+
+            const workspace = process.env.GITHUB_WORKSPACE || process.cwd();
+            const scriptUrl = pathToFileURL(path.join(workspace, '.github/scripts/coverage-report.mjs')).href;
+            const {
+              COMMENT_MARKER,
+              buildCoverageReportMarkdown,
+              loadJsonIfExists,
+            } = await import(scriptUrl);
+
+            const headSummary = loadJsonIfExists(path.join(workspace, 'coverage/coverage-summary.json'));
+            const headFinal = loadJsonIfExists(path.join(workspace, 'coverage/coverage-final.json'));
+            const baseSummary = loadJsonIfExists(path.join(workspace, 'tmp/base-coverage/coverage-summary.json'));
+            const diffPath = path.join(workspace, 'tmp/pr.diff');
+            const diffText = fs.existsSync(diffPath) ? fs.readFileSync(diffPath, 'utf8') : '';
+
+            if (!headSummary || !headFinal) {
+              core.setFailed('Coverage output files were not generated.');
+              return;
+            }
+
+            const body = buildCoverageReportMarkdown({
+              headSummary,
+              headFinal,
+              baseSummary,
+              diffText,
+              repoRoot: workspace,
+              commitSha: context.payload.pull_request.head.sha,
+            });
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+
+            const existingComments = comments.filter(
+              (comment) => typeof comment.body === 'string' && comment.body.includes(COMMENT_MARKER)
+            );
+
+            if (existingComments.length > 0) {
+              const [primary, ...duplicates] = existingComments;
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: primary.id,
+                body,
+              });
+              for (const dup of duplicates) {
+                await github.rest.issues.deleteComment({
+                  owner,
+                  repo,
+                  comment_id: dup.id,
+                });
+              }
+              core.info(`Updated existing coverage comment #${primary.id} on PR #${issue_number}`);
+            } else {
+              const created = await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+              core.info(`Created coverage comment #${created.data.id} on PR #${issue_number}`);
+            }
